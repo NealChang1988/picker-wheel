@@ -5,7 +5,7 @@ import { message } from "../core/messages.js";
 import { flipMany, summarizeCoin, longestRun } from "../core/coin.js";
 import { letterPool, pickLetters } from "../core/letters.js";
 import { pickNumbers } from "../core/numbers.js";
-import { parseNotation, rollDice, formatNotation } from "../core/dice.js";
+import { parseNotation, rollDice, formatNotation, formatRollExpression } from "../core/dice.js";
 import { freshDeck, drawFromDeck, cardName } from "../core/cards.js";
 import { planTeams, assignTeams } from "../core/teams.js";
 import { parseLocaleNumber } from "../core/parse-number.js";
@@ -35,6 +35,9 @@ export function mountInstant(root, ctx) {
   if (fromHash?.settings) settings = { ...settings, ...fromHash.settings };
   else if (!fromHash && saved?.settings) settings = { ...settings, ...saved.settings };
   let text = defaultText(ctx);
+  let nameSource = null;
+  let currentNames = null;
+  let debounceTimer = 0;
   if (fromHash?.entries?.text != null) text = fromHash.entries.text;
   else if (!fromHash && saved?.text != null) text = saved.text;
 
@@ -53,10 +56,33 @@ export function mountInstant(root, ctx) {
   area.value = text;
   if (usesList(ctx.tool)) {
     inputs.append(area, el("div", { class: "row" }, [
-      button("btn-clear", L.clear, () => { area.value = ""; changed(); }),
-      button("btn-example", L.loadExample, () => { area.value = defaultText(ctx); changed(); live(L.loadExample); }),
+      button("btn-clear", L.clear, () => {
+        area.value = "";
+        nameSource = null;
+        currentNames = null;
+        settings.removed = [];
+        changed();
+        if (ctx.tool === "list") schedule(runList);
+      }),
+      button("btn-example", L.loadExample, () => {
+        area.value = defaultText(ctx);
+        nameSource = null;
+        currentNames = null;
+        settings.removed = [];
+        changed();
+        if (ctx.tool === "list") schedule(runList);
+        live(L.loadExample);
+      }),
     ]));
-    area.addEventListener("input", changed);
+    area.addEventListener("input", () => {
+      if (ctx.tool === "name") {
+        nameSource = null;
+        currentNames = null;
+        settings.removed = [];
+      }
+      changed();
+      if (ctx.tool === "list") schedule(runList);
+    });
   }
 
   if (ctx.tool === "name") inputs.append(nameFields());
@@ -72,6 +98,8 @@ export function mountInstant(root, ctx) {
     clearStorage(ctx.path);
     settings = defaultSettings(ctx);
     if (usesList(ctx.tool)) { area.value = defaultText(ctx); text = area.value; }
+    nameSource = null;
+    currentNames = null;
     if (ctx.tool === "name") runName();
     if (ctx.tool === "list") runList();
     if (ctx.tool === "coin") { flips.length = 0; runCoin(); }
@@ -98,6 +126,10 @@ export function mountInstant(root, ctx) {
     text = area.value;
     writeStorage(ctx.path, { text, settings: shareSettings() });
   }
+  function schedule(fn) {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(fn, 100);
+  }
   function saveSettings() {
     writeStorage(ctx.path, { text: usesList(ctx.tool) ? area.value : undefined, settings: shareSettings() });
   }
@@ -116,31 +148,44 @@ export function mountInstant(root, ctx) {
     if (next?.node) resultValue.append(next.node);
     else resultValue.textContent = (next?.lines || []).join("\n");
     if (next?.history) history.add({ time: new Date(), label: next.history });
-    status.textContent = [next?.status || "", history.length ? String(history.length) : ""].filter(Boolean).join(" · ");
+    status.textContent = next?.status || "";
+    resultValue.dataset.historyCount = String(history.length);
     ctx.refreshActions?.();
   }
 
-  function runName() {
+  function runName(options = {}) {
+    const fresh = options.fresh !== false;
+    const applyRemove = options.applyRemove !== false;
     const prepared = prepareList(area.value, { trim: true });
     const count = clamp(settings.count, 1, 500);
-    const picked = pickNames(prepared.items, count, { repeats: !settings.repeats, rng, locale: ctx.lang });
-    if (picked.error) { showError(picked.error); setResult(null); return; }
+    if (fresh || !currentNames) {
+      const picked = pickNames(prepared.items, count, { repeats: !settings.repeats, rng, locale: ctx.lang });
+      if (picked.error) { showError(picked.error); currentNames = null; setResult(null); return; }
+      currentNames = picked.names.slice();
+      settings.shown = settings.reveal === "one" ? 1 : currentNames.length;
+    }
     showError("");
-    let names = picked.names;
-    if (settings.reveal === "one") names = names.slice(0, settings.shown || 1);
+    const shownCount = settings.reveal === "one" ? Math.min(settings.shown || 1, currentNames.length) : currentNames.length;
+    const names = currentNames.slice(0, shownCount);
     const lines = names.map((name, index) => `${index + 1}. ${name}`);
-    if (settings.remove && settings.reveal !== "one") {
-      const left = prepared.items.filter((name) => !picked.names.includes(name) || prepared.items.filter((item) => item === name).length > picked.names.filter((item) => item === name).length);
+    if (applyRemove && fresh && settings.remove && settings.reveal !== "one") {
+      if (nameSource == null) nameSource = area.value;
       const pool = prepared.items.slice();
-      picked.names.forEach((name) => {
+      currentNames.forEach((name) => {
         const index = pool.indexOf(name);
         if (index >= 0) pool.splice(index, 1);
       });
       area.value = pool.join("\n");
+      settings.removed = (settings.removed || []).concat(currentNames);
       changed();
-      settings.removed = (settings.removed || []).concat(picked.names);
     }
-    setResult({ lines, status: message(ctx.lang, "namesLeft", { n: prepareList(area.value, { trim: true }).items.length }), history: lines.join(", "), values: lines });
+    const picks = history.length + (fresh ? 1 : 0);
+    setResult({
+      lines,
+      status: `${message(ctx.lang, "namesLeft", { n: prepareList(area.value, { trim: true }).items.length })} · ${message(ctx.lang, "picksSoFar", { n: picks })}`,
+      history: fresh ? lines.join(", ") : "",
+      values: lines,
+    });
   }
 
   function runList() {
@@ -175,7 +220,7 @@ export function mountInstant(root, ctx) {
     if (ctx.lang !== "en") lines[0] = line;
     setResult({
       lines, node: el("div", { class: "stack" }, [row, el("p", { text: lines[0] })]),
-      status: [flips.length >= 5000 ? message(ctx.lang, "keepingFlips") : ctx.starting ? message(ctx.lang, "startingFlip") : "", `${a} ${kept.heads} (${pctA}) · ${b} ${kept.tails} (${pctB})`, `run ${longestRun(flips).length}`].filter(Boolean).join(" · "),
+      status: [flips.length >= 5000 ? message(ctx.lang, "keepingFlips") : ctx.starting ? message(ctx.lang, "startingFlip") : "", `${a} ${kept.heads} (${pctA}) · ${b} ${kept.tails} (${pctB})`, message(ctx.lang, "longestRun", { n: longestRun(flips).length })].filter(Boolean).join(" · "),
       history: lines[0],
     });
     ctx.starting = false;
@@ -188,6 +233,7 @@ export function mountInstant(root, ctx) {
       showLetterWheel(pool);
       return;
     }
+    clearLetterWheel();
     if (settings.allowRepeats && count > 100) {
       showError(message(ctx.lang, "lettersOnly", { n: pool.length }));
       setResult(null);
@@ -198,11 +244,28 @@ export function mountInstant(root, ctx) {
     showError("");
     const letters = actual.letters.map((letter) => (settings.lower ? letter.toLowerCase() : letter));
     const lines = [letters.length === 1 ? `${L.letter}: ${letters[0]}` : `${L.letters}: ${letters.join(", ")}`];
-    setResult({ lines, status: `${pool.length}`, history: lines[0], values: letters });
+    setResult({ lines, status: message(ctx.lang, "lettersPool", { n: pool.length }), history: lines[0], values: letters });
+  }
+
+  function clearLetterWheel() {
+    inputs.querySelector(".wheel-wrap")?.remove();
+    inputs.querySelector("#btn-spin")?.remove();
+    inputs.querySelector("#letter-wheel-note")?.remove();
+    const count = inputs.querySelector("#letter-count");
+    if (count) count.disabled = false;
+    if (output.parentElement !== grid) grid.append(output);
   }
 
   function showLetterWheel(pool) {
     inputs.querySelector(".wheel-wrap")?.remove();
+    inputs.querySelector("#btn-spin")?.remove();
+    inputs.querySelector("#letter-wheel-note")?.remove();
+    const count = inputs.querySelector("#letter-count");
+    if (count) {
+      count.value = "1";
+      count.disabled = true;
+      settings.count = 1;
+    }
     const svg = createWheelSvg();
     const wrap = el("div", { class: "wheel-wrap" }, [el("div", { class: "pointer", "aria-hidden": "true" }), svg]);
     const slices = buildSlices(pool.map(() => 1));
@@ -216,9 +279,13 @@ export function mountInstant(root, ctx) {
       svg.dataset.state = "idle";
       svg.dataset.lastIndex = String(index);
       const letter = settings.lower ? pool[index].toLowerCase() : pool[index];
-      setResult({ lines: [`${L.letter}: ${letter}`], history: letter });
+      setResult({ lines: [`${L.letter}: ${letter}`], status: message(ctx.lang, "lettersPool", { n: pool.length }), history: letter });
     });
-    inputs.append(wrap, spin, el("p", { class: "note", text: message(ctx.lang, "letterWheelNote") }));
+    const note = el("p", { id: "letter-wheel-note", class: "note", text: message(ctx.lang, "letterWheelNote") });
+    inputs.append(wrap, spin);
+    spin.insertAdjacentElement("afterend", output);
+    output.insertAdjacentElement("afterend", note);
+    status.textContent = message(ctx.lang, "lettersPool", { n: pool.length });
   }
 
   function runRng() {
@@ -229,12 +296,14 @@ export function mountInstant(root, ctx) {
     }, rng);
     if (picked.error) { showError(picked.error); setResult(null); return; }
     showError("");
-    const shown = picked.values.map((value) => localizePlainNumber(value, ctx.lang));
+    const shown = picked.values.map((value) => localizePlainNumber(value, ctx.lang, { grouping: settings.separator !== "comma" }));
     const sep = settings.separator === "comma" ? ", " : settings.separator === "space" ? " " : "\n";
     const body = shown.join(sep);
     const lines = [body];
     if (picked.values.length > 1) lines.push(`${L.sum}: ${localizePlainNumber(picked.sum, ctx.lang)}`);
-    setResult({ lines, values: picked.values, status: settings.sort ? message(ctx.lang, "sorted") : "", history: body });
+    const statusBits = [message(ctx.lang, "picksSoFar", { n: history.length + 1 })];
+    if (settings.sort) statusBits.unshift(message(ctx.lang, "sorted"));
+    setResult({ lines, values: picked.values, status: statusBits.join(" · "), history: body });
   }
 
   function runDice() {
@@ -243,10 +312,10 @@ export function mountInstant(root, ctx) {
     showError("");
     const roll = rollDice(spec, rng);
     const faces = el("div", { class: "dice-row" }, roll.dice.map((face) => dieSvg(face, spec.sides)));
-    const expr = spec.modifier ? `${roll.dice.join(" + ")} + ${spec.modifier}` : roll.dice.join(" + ");
+    const expr = formatRollExpression(roll.dice, spec.modifier);
     const notation = formatNotation(spec);
     const lines = [`${notation}: ${expr} = ${roll.total}`];
-    setResult({ lines, node: el("div", { class: "stack" }, [faces, el("p", { text: lines[0] })]), history: lines[0], status: "" });
+    setResult({ lines, node: el("div", { class: "stack" }, [faces, el("p", { text: lines[0] })]), history: lines[0], status: message(ctx.lang, "rollsSoFar", { n: history.length + 1 }) });
   }
 
   function runCard() {
@@ -254,8 +323,9 @@ export function mountInstant(root, ctx) {
       setResult({ lines: [], status: message(ctx.lang, "deckEmpty"), node: el("div", {}, [el("p", { class: "error", text: message(ctx.lang, "deckEmpty") }), button("btn-shuffle-deck", L.shuffleDeck, () => { deck = freshDeck(settings.jokers); drawn = []; runCard(); })]) });
       return;
     }
-    const count = clamp(settings.count, 1, deck.length || 1);
+    const count = clamp(settings.count, 1, settings.jokers ? 54 : 52);
     const draw = drawFromDeck(deck, count, { replace: settings.replace, rng });
+    if (draw.error === "short") { showError(message(ctx.lang, "cardsShort", { count, left: draw.left })); return; }
     if (draw.error) { showError(message(ctx.lang, "deckEmpty")); return; }
     showError("");
     if (!settings.replace) deck = draw.deck;
@@ -286,21 +356,35 @@ export function mountInstant(root, ctx) {
     const remove = check("remove-picked", Boolean(settings.remove), (value) => { settings.remove = value; saveSettings(); });
     const reveal = el("select", { id: "reveal-mode", "data-control": "reveal-mode" }, [el("option", { value: "all", text: L.revealAll }), el("option", { value: "one", text: L.revealOne })]);
     reveal.value = settings.reveal || "all";
-    reveal.addEventListener("change", () => { settings.reveal = reveal.value; settings.shown = 1; saveSettings(); runName(); });
+    reveal.addEventListener("change", () => {
+      settings.reveal = reveal.value;
+      settings.shown = reveal.value === "one" ? 1 : (currentNames?.length || settings.count);
+      saveSettings();
+      if (currentNames) runName({ fresh: false, applyRemove: false });
+    });
     const next = button("btn-reveal-next", L.revealNext, () => {
       settings.reveal = "one";
-      settings.shown = (settings.shown || 1) + 1;
-      runName();
+      reveal.value = "one";
+      if (!currentNames) { runName({ fresh: true, applyRemove: false }); return; }
+      settings.shown = Math.min(currentNames.length, (settings.shown || 1) + 1);
+      runName({ fresh: false, applyRemove: false });
     });
-    const restore = button("btn-restore-names", L.restoreNames, () => { area.value = defaultText(ctx); settings.removed = []; changed(); runName(); });
-    inputs.append(button("btn-pick", L.pick, runName));
+    const restore = button("btn-restore-names", L.restoreNames, () => {
+      if (nameSource != null) area.value = nameSource;
+      nameSource = null;
+      settings.removed = [];
+      currentNames = null;
+      changed();
+      runName({ fresh: true, applyRemove: false });
+    });
+    inputs.append(button("btn-pick", L.pick, () => runName({ fresh: true })));
     return el("div", { class: "stack" }, [field(L.howMany, count), field(L.noRepeats, repeats, { class: "field inline" }), field(L.removePicked, remove, { class: "field inline" }), field(L.revealAll, reveal), next, restore]);
   }
 
   function listFields() {
     settings.trim = settings.trim !== false;
     const keep = el("input", { id: "keep-first", "data-control": "keep-first", type: "number", min: "1", value: settings.keep ?? "" });
-    keep.addEventListener("input", () => { settings.keep = keep.value; saveSettings(); });
+    keep.addEventListener("input", () => { settings.keep = keep.value; saveSettings(); schedule(runList); });
     const numbers = check("add-numbers", Boolean(settings.numbers), (value) => { settings.numbers = value; saveSettings(); runList(); });
     const trim = check("trim-spaces", settings.trim !== false, (value) => { settings.trim = value; saveSettings(); runList(); });
     return el("div", { class: "stack" }, [field(L.keepFirst, keep), field(L.addNumbers, numbers, { class: "field inline" }), field(L.trim, trim, { class: "field inline" }), button("btn-shuffle-again", L.shuffleAgain, runList)]);
@@ -321,7 +405,12 @@ export function mountInstant(root, ctx) {
   function letterFields() {
     settings.count = settings.count || 1;
     settings.repeats = settings.count > 1;
-    const count = numInput("letter-count", settings.count, (value) => { settings.count = value; if (value > 1) settings.allowRepeats = settings.allowRepeats ?? false; saveSettings(); });
+    const count = numInput("letter-count", settings.count, (value) => {
+      if (settings.mode === "wheel") { count.value = "1"; settings.count = 1; return; }
+      settings.count = value;
+      if (value > 1) settings.allowRepeats = settings.allowRepeats ?? false;
+      saveSettings();
+    });
     const set = el("select", { id: "letter-set", "data-control": "letter-set" }, [el("option", { value: "all", text: L.setAll }), el("option", { value: "vowels", text: L.vowels }), el("option", { value: "consonants", text: L.consonants })]);
     set.value = settings.set || "all";
     set.addEventListener("change", () => { settings.set = set.value; saveSettings(); runLetter(); });
@@ -331,8 +420,12 @@ export function mountInstant(root, ctx) {
     letterCase.addEventListener("change", () => { settings.lower = letterCase.value === "lower"; saveSettings(); runLetter(); });
     const repeats = check("letter-repeats", !settings.allowRepeats, (value) => { settings.allowRepeats = !value; saveSettings(); runLetter(); });
     const show = el("select", { id: "show-as", "data-control": "show-as" }, [el("option", { value: "instant", text: L.showInstant }), el("option", { value: "wheel", text: L.showWheel })]);
+    show.value = settings.mode === "wheel" ? "wheel" : "instant";
     show.addEventListener("change", () => { settings.mode = show.value; if (show.value === "wheel") settings.count = 1; saveSettings(); runLetter(); });
-    return el("div", { class: "stack" }, [field(L.howMany, count), field(L.letterSet, set), field(L.exclude, exclude), field(L.caseLabel, letterCase), field(L.noRepeats, repeats, { class: "field inline" }), field(L.showAs, show), button("btn-pick", L.pick, runLetter)]);
+    return el("div", { class: "stack" }, [field(L.howMany, count), field(L.letterSet, set), field(L.exclude, exclude), field(L.caseLabel, letterCase), field(L.noRepeats, repeats, { class: "field inline" }), field(L.showAs, show), button("btn-pick", L.pick, () => {
+      if (settings.mode === "wheel") { inputs.querySelector("#btn-spin")?.click(); return; }
+      runLetter();
+    })]);
   }
 
   function rngFields() {
@@ -548,12 +641,29 @@ function cardSvg(card, lang) {
   return svg;
 }
 function suitMark(suit) {
-  const shape = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+  const ns = "http://www.w3.org/2000/svg";
+  if (suit === "Clubs") {
+    const group = document.createElementNS(ns, "g");
+    group.setAttribute("class", "suit-clubs");
+    [[40, 58], [28, 72], [52, 72]].forEach(([cx, cy]) => {
+      const circle = document.createElementNS(ns, "circle");
+      circle.setAttribute("cx", String(cx));
+      circle.setAttribute("cy", String(cy));
+      circle.setAttribute("r", "9");
+      circle.setAttribute("fill", "#1c2430");
+      group.append(circle);
+    });
+    const stem = document.createElementNS(ns, "polygon");
+    stem.setAttribute("points", "36,78 44,78 48,100 32,100");
+    stem.setAttribute("fill", "#1c2430");
+    group.append(stem);
+    return group;
+  }
+  const shape = document.createElementNS(ns, "polygon");
   const marks = {
-    Spades: "40,70 28,88 52,88",
-    Hearts: "40,88 24,70 56,70",
-    Diamonds: "40,66 28,80 40,94 52,80",
-    Clubs: "40,70 26,86 54,86",
+    Spades: "40,54 24,78 34,78 32,98 48,98 46,78 56,78",
+    Hearts: "40,96 18,68 28,54 40,66 52,54 62,68",
+    Diamonds: "40,52 58,78 40,104 22,78",
     1: "40,70 55,90 25,90",
     2: "30,70 50,70 40,92",
   };

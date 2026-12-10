@@ -1,4 +1,4 @@
-import { PALETTES, contrastInk } from "../core/wheel.js";
+import { contrastInk, paletteColor } from "../core/wheel.js";
 import { formatPercent, shortenLabel } from "../core/format.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -56,7 +56,6 @@ export function setRotation(svg, degrees) {
 }
 
 export function paintWheel(svg, { slices, names, palette, colors, locale, hub, rotation = 0 }) {
-  const fills = PALETTES[palette] || PALETTES.calm;
   const rotor = svg.querySelector("[data-rotor]");
   const offset = ((Number(rotation) % 360) + 360) % 360;
   rotor.replaceChildren();
@@ -66,7 +65,7 @@ export function paintWheel(svg, { slices, names, palette, colors, locale, hub, r
   slices.forEach((slice) => {
     if (!slice.drawn) return;
     const name = names[slice.index] ?? "";
-    const fill = colors[name] || fills[colorSlot % fills.length];
+    const fill = colors[name] || paletteColor(palette, colorSlot);
     colorSlot += 1;
     const path = document.createElementNS(NS, "path");
     path.setAttribute("d", slicePath(slice.start + offset, slice.sweep));

@@ -95,6 +95,18 @@ test("pages fit 320, 375, and 1280 and open with the example", async () => {
           })()`);
           assert.equal(side, true, route);
         }
+        if (page.tool === "wheel") {
+          const home = await opened.eval(`(() => {
+            const spin = document.querySelector("#btn-spin").getBoundingClientRect();
+            const more = document.querySelector(".more-tools").getBoundingClientRect();
+            const featured = document.querySelector(".featured").getBoundingClientRect();
+            const wheel = document.querySelector("[data-wheel]").getBoundingClientRect();
+            return { spin: Math.round(spin.bottom), more: Math.round(more.top), featured: Math.round(featured.bottom), wheel: Math.round(wheel.top) };
+          })()`);
+          assert.ok(home.spin <= 800, `${route} desktop spin ${home.spin}`);
+          assert.ok(home.more > home.spin, `${route} more tools ${home.more} vs spin ${home.spin}`);
+          assert.ok(home.featured <= home.wheel + 1, `${route} featured ${home.featured} wheel ${home.wheel}`);
+        }
       }
       await opened.close();
     }
@@ -137,6 +149,54 @@ test("200 entries do not widen the wheel page", async () => {
   })()`);
   assert.ok(data <= 376, String(data));
   await opened.close();
+});
+
+test("the result sits under the spin button on wheel pages", async () => {
+  const pages = ["/", "/yes-or-no-wheel/", "/number-wheel/", "/food-wheel/", "/truth-or-dare-wheel/"];
+  for (const width of [375, 1280]) {
+    for (const route of pages) {
+      const opened = await session.open(route, { width, height: width === 1280 ? 800 : 812, mobile: width < 900, reduced: true, script: "localStorage.clear();" });
+      await opened.eval(`document.querySelector("#btn-spin").click()`);
+      const landed = await opened.eval(`new Promise((resolve) => {
+        const started = performance.now();
+        const timer = setInterval(() => {
+          const state = document.querySelector("[data-wheel]").dataset.state;
+          const text = document.querySelector("#result-value").textContent.trim();
+          if (state === "idle" && text && performance.now() - started > 40) { clearInterval(timer); resolve(text); }
+          if (performance.now() - started > 4000) { clearInterval(timer); resolve(""); }
+        }, 20);
+      })`);
+      assert.ok(landed, `${route} ${width} result`);
+      const gap = await opened.eval(`(() => {
+        const spin = document.querySelector("#btn-spin").getBoundingClientRect();
+        const value = document.querySelector("#result-value").getBoundingClientRect();
+        return value.top - spin.bottom;
+      })()`);
+      assert.ok(gap <= 40 && gap > -8, `${route} ${width} gap ${gap}`);
+      await opened.close();
+    }
+    const letters = await session.open("/random-letter-generator/", { width, height: width === 1280 ? 800 : 812, mobile: width < 900, reduced: true, script: "localStorage.clear();" });
+    await letters.eval(`document.querySelector("#show-as").value = "wheel"; document.querySelector("#show-as").dispatchEvent(new Event("change", { bubbles: true })); document.querySelector("#btn-spin").click();`);
+    const letterLanded = await letters.eval(`new Promise((resolve) => {
+      const started = performance.now();
+      const timer = setInterval(() => {
+        const state = document.querySelector("[data-wheel]").dataset.state;
+        const text = document.querySelector("#result-value").textContent.trim();
+        if (state === "idle" && text && performance.now() - started > 40) { clearInterval(timer); resolve(text); }
+        if (performance.now() - started > 4000) { clearInterval(timer); resolve(""); }
+      }, 20);
+    })`);
+    assert.ok(letterLanded, `letter wheel ${width}`);
+    const letterGap = await letters.eval(`(() => {
+      const spin = document.querySelector("#btn-spin").getBoundingClientRect();
+      const value = document.querySelector("#result-value").getBoundingClientRect();
+      return value.top - spin.bottom;
+    })()`);
+    assert.ok(letterGap <= 40 && letterGap > -8, `letter wheel ${width} gap ${letterGap}`);
+    assert.equal(await letters.eval(`document.querySelector("#letter-count").disabled`), true);
+    assert.equal(await letters.eval(`document.querySelector("#letter-count").value`), "1");
+    await letters.close();
+  }
 });
 
 test("reduced motion has no long animation", async () => {

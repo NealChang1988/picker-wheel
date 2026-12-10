@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { freshDeck, drawFromDeck, cardName } from "../src/core/cards.js";
 import { summarizeCoin, longestRun } from "../src/core/coin.js";
 import { parseCsv, toCsv } from "../src/core/csv.js";
-import { diceTotalRange, parseNotation, rollDice } from "../src/core/dice.js";
-import { formatPercent } from "../src/core/format.js";
+import { diceTotalRange, formatRollExpression, parseNotation, rollDice } from "../src/core/dice.js";
+import { formatPercent, localizePlainNumber } from "../src/core/format.js";
 import { letterPool, pickLetters } from "../src/core/letters.js";
 import { prepareList, randomizeList } from "../src/core/lists.js";
 import { pickNames } from "../src/core/names.js";
@@ -308,6 +308,15 @@ test("csv quoting, formula guard, and a round trip", () => {
   assert.equal(rows[2][1], 'Ana "N" Smith, Jr');
   assert.equal(rows[3][1], "田中");
   assert.equal(rows[4][0], "-2");
+});
+
+test("negative dice modifiers use a minus sign and comma lists skip grouping", () => {
+  assert.equal(formatRollExpression([10], -1), "10 − 1");
+  assert.equal(formatRollExpression([4, 5], 3), "4 + 5 + 3");
+  assert.equal(formatRollExpression([4, 5], 0), "4 + 5");
+  assert.equal(localizePlainNumber("1004", "en"), "1,004");
+  assert.equal(localizePlainNumber("1004", "en", { grouping: false }), "1004");
+  assert.equal(localizePlainNumber("1004.5", "es", { grouping: false }), "1004,5");
 });
 
 test("share hash round trip never keeps a result", async () => {

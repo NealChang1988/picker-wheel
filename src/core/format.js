@@ -50,10 +50,15 @@ export function formatScaled(k, decimals) {
   return `${negative ? "-" : ""}${whole}.${frac}`;
 }
 
-export function localizePlainNumber(plain, locale) {
+export function localizePlainNumber(plain, locale, options = {}) {
+  const grouping = options.grouping !== false;
   const negative = plain.startsWith("-");
   const rest = negative ? plain.slice(1) : plain;
   const [whole, frac] = rest.split(".");
+  if (!grouping) {
+    const body = frac != null ? `${whole}${decimalSep(locale)}${frac}` : whole;
+    return negative ? `-${body}` : body;
+  }
   let grouped = whole;
   if (locale === "es" || locale === "fr") {
     if (Number(whole) >= 10000) grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, NBSP);

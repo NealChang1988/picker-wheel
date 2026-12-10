@@ -29,3 +29,9 @@ export const PALETTES = {
   calm: ["#1f4e79", "#f2c14e", "#216e4e", "#f4a261", "#3d5a80", "#e9c46a", "#5c4d7a", "#7d9a78", "#9b2226", "#90be6d", "#3d5a4c", "#f6bd60"],
   bright: ["#0b6e4f", "#ee9b00", "#005f73", "#ca6702", "#0a9396", "#e9d8a6", "#9b2226", "#94d2bd", "#bb3e03", "#e6c229", "#1d3557", "#f4d35e"],
 };
+
+export function paletteColor(palette, slot) {
+  const fills = PALETTES[palette] || PALETTES.calm;
+  const index = ((Number(slot) % fills.length) + fills.length) % fills.length;
+  return fills[index];
+}

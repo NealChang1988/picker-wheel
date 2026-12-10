@@ -70,6 +70,23 @@ test("csv, text, image, and print exports", async () => {
   assert.equal(visible.header, "hidden");
   assert.equal(visible.faq, "hidden");
   await printable.close();
+
+  const paper = await session.open("/list-randomizer/", { width: 1280, height: 800, script: "localStorage.clear();" });
+  await paper.eval(`const box = document.querySelector("#entries"); box.value = "one\\ntwo\\nthree"; box.dispatchEvent(new Event("input", { bubbles: true }));`);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await paper.send("Emulation.setEmulatedMedia", { media: "print" });
+  const pdf = await paper.send("Page.printToPDF", { printBackground: false, paperWidth: 8.5, paperHeight: 11 });
+  const raw = Buffer.from(pdf.data, "base64").toString("latin1");
+  const pages = (raw.match(/\/Type\s*\/Page(?!s)/g) || []).length;
+  assert.equal(pages, 1, raw.slice(0, 200));
+  const printed = await paper.eval(`(() => {
+    const result = document.querySelector("#result-value").getBoundingClientRect();
+    return { width: result.width, header: getComputedStyle(document.querySelector("header")).display, result: getComputedStyle(document.querySelector("#result-value")).display };
+  })()`);
+  assert.equal(printed.header, "none");
+  assert.equal(printed.result, "block");
+  assert.ok(printed.width > 700, String(printed.width));
+  await paper.close();
 });
 
 test.after(async () => { await session.close(); });
