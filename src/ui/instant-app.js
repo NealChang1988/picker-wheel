@@ -38,6 +38,7 @@ export function mountInstant(root, ctx) {
   let nameSource = null;
   let currentNames = null;
   let debounceTimer = 0;
+  let updateReveal = () => {};
   if (fromHash?.entries?.text != null) text = fromHash.entries.text;
   else if (!fromHash && saved?.text != null) text = saved.text;
 
@@ -180,6 +181,7 @@ export function mountInstant(root, ctx) {
       changed();
     }
     const picks = history.length + (fresh ? 1 : 0);
+    updateReveal();
     setResult({
       lines,
       status: `${message(ctx.lang, "namesLeft", { n: prepareList(area.value, { trim: true }).items.length })} · ${message(ctx.lang, "picksSoFar", { n: picks })}`,
@@ -363,12 +365,19 @@ export function mountInstant(root, ctx) {
       if (currentNames) runName({ fresh: false, applyRemove: false });
     });
     const next = button("btn-reveal-next", L.revealNext, () => {
+      if (next.disabled) return;
       settings.reveal = "one";
       reveal.value = "one";
       if (!currentNames) { runName({ fresh: true, applyRemove: false }); return; }
+      if ((settings.shown || 1) >= currentNames.length) return;
       settings.shown = Math.min(currentNames.length, (settings.shown || 1) + 1);
       runName({ fresh: false, applyRemove: false });
     });
+    updateReveal = () => {
+      const done = Boolean(currentNames) && settings.reveal === "one" && (settings.shown || 1) >= currentNames.length;
+      next.disabled = done;
+      next.textContent = done ? L.allShown : L.revealNext;
+    };
     const restore = button("btn-restore-names", L.restoreNames, () => {
       if (nameSource != null) area.value = nameSource;
       nameSource = null;
@@ -636,7 +645,8 @@ function cardSvg(card, lang) {
   svg.append(rect);
   const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
   text.setAttribute("x", "8"); text.setAttribute("y", "22"); text.setAttribute("font-size", "14"); text.setAttribute("fill", "#1c2430");
-  text.textContent = card.rank === "Joker" ? "J" : card.rank.slice(0, 2);
+  const rankMark = { Ace: "A", King: "K", Queen: "Q", Jack: "J", Joker: "★" };
+  text.textContent = rankMark[card.rank] || card.rank;
   svg.append(text, suitMark(card.suit));
   return svg;
 }

@@ -105,6 +105,11 @@ test("name restore, reveal next, list typing, and labelled results", async () =>
   assert.equal(third.text.trim().split("\n").length, 3);
   assert.equal(third.history, first.history);
   assert.ok(third.text.startsWith(second.text.trim()));
+  const revealed = await names.eval(`({ disabled: document.querySelector("#btn-reveal-next").disabled, label: document.querySelector("#btn-reveal-next").textContent, text: document.querySelector("#result-value").textContent })`);
+  assert.equal(revealed.disabled, true);
+  assert.equal(revealed.label, "All shown");
+  await names.eval(`document.querySelector("#btn-reveal-next").click()`);
+  assert.equal(await names.eval(`document.querySelector("#result-value").textContent`), revealed.text);
   await names.close();
 
   const list = await session.open("/list-randomizer/", { width: 1280, height: 800, script: "localStorage.clear();" });
@@ -121,9 +126,15 @@ test("name restore, reveal next, list typing, and labelled results", async () =>
   await list.close();
 
   const yes = await session.open("/yes-or-no-wheel/", { width: 1280, height: 800, reduced: true, script: "localStorage.clear(); window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copied.push(text); } } });" });
+  const beforeMaybe = await yes.eval(`({ chance: getComputedStyle(document.querySelector("#yes-chance-field")).display, weights: getComputedStyle(document.querySelector("#yes-weights")).display })`);
+  assert.equal(beforeMaybe.chance, "flex");
+  assert.equal(beforeMaybe.weights, "none");
   await yes.eval(`document.querySelector("#add-maybe").click()`);
-  const maybe = await yes.eval(`({ hidden: document.querySelector("#yes-chance-field").hidden, weights: [...document.querySelectorAll("[id^=yes-weight-]")].map((el) => el.value), slices: document.querySelectorAll("[data-slice-index]").length, sweep: document.querySelector("[data-slice-index]").getAttribute("data-sweep-deg") })`);
+  const maybe = await yes.eval(`({ hidden: document.querySelector("#yes-chance-field").hidden, display: getComputedStyle(document.querySelector("#yes-chance-field")).display, offset: document.querySelector("#yes-chance-field").offsetParent, weights: [...document.querySelectorAll("[id^=yes-weight-]")].map((el) => el.value), weightDisplay: getComputedStyle(document.querySelector("#yes-weights")).display, slices: document.querySelectorAll("[data-slice-index]").length, sweep: document.querySelector("[data-slice-index]").getAttribute("data-sweep-deg") })`);
   assert.equal(maybe.hidden, true);
+  assert.equal(maybe.display, "none");
+  assert.equal(maybe.offset, null);
+  assert.equal(maybe.weightDisplay, "flex");
   assert.deepEqual(maybe.weights, ["1", "1", "1"]);
   assert.equal(maybe.slices, 3);
   assert.ok(Math.abs(Number(maybe.sweep) - 120) < 0.2, maybe.sweep);
@@ -169,6 +180,9 @@ test("name restore, reveal next, list typing, and labelled results", async () =>
   await cards.eval(`(() => { const count = document.querySelector("#card-count"); count.value = "51"; count.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("#btn-draw").click(); })()`);
   const clubs = await cards.eval(`(() => { const card = [...document.querySelectorAll(".card-face")].find((el) => /Clubs/.test(el.getAttribute("aria-label") || "")); return card ? card.querySelectorAll("circle").length : 0; })()`);
   assert.ok(clubs >= 3, String(clubs));
+  const marks = await cards.eval(`[...document.querySelectorAll(".card-face text")].map((node) => node.textContent)`);
+  assert.equal(marks.some((mark) => ["Ki", "Qu", "Ja", "Ac"].includes(mark)), false);
+  assert.ok(marks.includes("A") && marks.includes("K") && marks.includes("Q") && marks.includes("J"), marks.join(","));
   await cards.close();
 
   const numbers = await session.open("/random-number-generator/", { width: 1280, height: 800, script: "localStorage.clear();" });

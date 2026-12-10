@@ -556,7 +556,7 @@ export function mountWheelFamily(root, ctx) {
       });
       tabs.append(button);
     });
-    entriesCol.prepend(tabs);
+    area.after(tabs);
   }
 
   ctx.wheelLike = true;

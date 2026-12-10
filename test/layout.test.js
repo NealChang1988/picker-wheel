@@ -37,6 +37,8 @@ function probe() {
     spin: spin ? Math.round(spin.getBoundingClientRect().bottom + scrollY) : null,
     boxTop: box ? Math.round(box.getBoundingClientRect().top + scrollY) : null,
     wheelTop: wheel ? Math.round(wheel.getBoundingClientRect().top + scrollY) : null,
+    wheelW: wheel ? Math.round(wheel.getBoundingClientRect().width) : null,
+    wheelBottom: wheel ? Math.round(wheel.getBoundingClientRect().bottom + scrollY) : null,
     errors: window.__errors || [],
     headerH: Math.round(document.querySelector(".site-header").getBoundingClientRect().height),
     menu: getComputedStyle(document.querySelector(".menu-toggle")).display,
@@ -72,6 +74,8 @@ test("pages fit 320, 375, and 1280 and open with the example", async () => {
         assert.deepEqual(small, [], `${route} ${width} ${small}`);
         if (["wheel", "yesno", "numwheel", "food", "td"].includes(page.tool)) {
           assert.ok(data.spin <= 812, `${route} spin ${data.spin}`);
+          assert.ok(data.wheelW >= 200, `${route} ${width} wheel ${data.wheelW}`);
+          if (width === 375) assert.ok(data.wheelW >= 220, `${route} wheel ${data.wheelW}`);
           if (data.boxTop != null) assert.ok(data.boxTop <= 812 * 1.6, `${route} box ${data.boxTop}`);
         }
       }
@@ -87,6 +91,10 @@ test("pages fit 320, 375, and 1280 and open with the example", async () => {
         if (page.tool === "card") assert.equal(data.cards, 1);
         if (page.tool === "card") assert.match(data.status, /51/);
         if (page.tool === "team") assert.equal(data.teams, "4,3,3");
+        if (["wheel", "yesno", "numwheel", "food", "td"].includes(page.tool)) {
+          assert.ok(data.spin <= 800, `${route} desktop spin ${data.spin}`);
+          assert.ok(data.wheelBottom <= 800, `${route} desktop wheel ${data.wheelBottom}`);
+        }
         if (page.tool === "wheel" || page.tool === "food") {
           const side = await opened.eval(`(() => {
             const wheel = document.querySelector(".wheel-col").getBoundingClientRect();
@@ -170,9 +178,19 @@ test("the result sits under the spin button on wheel pages", async () => {
       const gap = await opened.eval(`(() => {
         const spin = document.querySelector("#btn-spin").getBoundingClientRect();
         const value = document.querySelector("#result-value").getBoundingClientRect();
-        return value.top - spin.bottom;
+        const wheel = document.querySelector("[data-wheel]").getBoundingClientRect();
+        return { gap: value.top - spin.bottom, wheel: wheel.width, wheelBottom: wheel.bottom + scrollY, spin: spin.bottom + scrollY, result: value.bottom + scrollY };
       })()`);
-      assert.ok(gap <= 40 && gap > -8, `${route} ${width} gap ${gap}`);
+      assert.ok(gap.gap <= 40 && gap.gap > -8, `${route} ${width} gap ${gap.gap}`);
+      if (width === 375) {
+        assert.ok(gap.wheel >= 220, `${route} wheel ${gap.wheel}`);
+        assert.ok(gap.spin <= 812, `${route} spin ${gap.spin}`);
+        assert.ok(gap.result <= 812, `${route} result ${gap.result}`);
+      }
+      if (width === 1280) {
+        assert.ok(gap.spin <= 800, `${route} spin ${gap.spin}`);
+        assert.ok(gap.wheelBottom <= 800, `${route} wheel ${gap.wheelBottom}`);
+      }
       await opened.close();
     }
     const letters = await session.open("/random-letter-generator/", { width, height: width === 1280 ? 800 : 812, mobile: width < 900, reduced: true, script: "localStorage.clear();" });

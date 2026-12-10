@@ -13,8 +13,10 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, writable: tr
 
 async function readyResult(opened, tool) {
   if (tool === "wheel" || tool === "team") {
-    if (tool === "wheel") await opened.eval(`document.querySelector("#btn-spin").click()`);
-    else await opened.eval(`document.querySelector("#btn-shuffle-again").click()`);
+    const control = tool === "wheel" ? "#btn-spin" : "#btn-shuffle-again";
+    assert.equal(await opened.eval(`document.documentElement.dataset.ready`), "true", tool);
+    assert.equal(await opened.eval(`Boolean(document.querySelector(${JSON.stringify(control)}))`), true, `${tool} did not mount`);
+    await opened.eval(`document.querySelector(${JSON.stringify(control)}).click()`);
     const started = Date.now();
     while (Date.now() - started < 5000) {
       const text = await opened.eval(`document.querySelector("#result-value").innerText`);
