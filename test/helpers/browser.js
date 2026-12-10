@@ -103,6 +103,7 @@ export async function launchChrome() {
     ws.addEventListener("error", reject);
   });
   const browser = new Cdp(ws);
+  await browser.send("Target.setDiscoverTargets", { discover: true });
   return {
     browser,
     async close() {
@@ -120,7 +121,7 @@ function sendBuffer(res, status, type, data) {
     "content-type": type,
     "content-length": body.length,
     "cache-control": "no-store",
-    connection: "keep-alive",
+    connection: "close",
   });
   res.end(body);
 }
@@ -152,7 +153,7 @@ export function startStaticServer(root) {
     }
   });
   server.on("clientError", (_error, socket) => socket.destroy());
-  server.keepAliveTimeout = 1000;
+  server.keepAliveTimeout = 1;
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
       const { port } = server.address();
@@ -164,47 +165,54 @@ export function startStaticServer(root) {
   });
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function navigateAndBoot(browser, send, sessionId, url) {
+  await send("Page.setLifecycleEventsEnabled", { enabled: true });
+  const loaded = browser.wait((message) => message.method === "Page.loadEventFired" && message.sessionId === sessionId);
+  const idle = browser.wait((message) => message.method === "Page.lifecycleEvent" && message.sessionId === sessionId && message.params?.name === "networkIdle", 8000).catch(() => {});
+  await send("Page.navigate", { url });
+  await loaded;
+  const started = Date.now();
+  while (Date.now() - started < 8000) {
+    const ready = await evaluate(send, "document.documentElement.dataset.ready || ''");
+    if (ready === "true") return "";
+    await sleep(30);
+  }
+  await idle;
+  const detail = await evaluate(send, `JSON.stringify({ readyState: document.readyState, unfinished: performance.getEntriesByType("resource").filter((entry) => entry.responseEnd === 0).map((entry) => entry.name) })`);
+  return detail || "not ready";
+}
+
 export async function openPage(browser, url, { width = 1280, height = 800, mobile = false, reduced = false, script = "" } = {}) {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
   const send = (method, params) => browser.send(method, params, sessionId);
   await send("Page.enable");
   await send("Runtime.enable");
-  await send("Network.enable");
-  await send("Network.setCacheDisabled", { cacheDisabled: true });
-  const inflight = new Map();
-  const failed = [];
-  const stopWatch = browser.on((message) => message.sessionId === sessionId && typeof message.method === "string" && message.method.startsWith("Network."), (message) => {
-    const params = message.params || {};
-    if (message.method === "Network.requestWillBeSent") inflight.set(params.requestId, params.request?.url || "");
-    if (message.method === "Network.loadingFailed") failed.push(`${params.errorText || "failed"} ${params.type || ""} ${inflight.get(params.requestId) || params.requestId}`);
-    if (message.method === "Network.loadingFinished" || message.method === "Network.loadingFailed") inflight.delete(params.requestId);
-  });
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
   if (reduced) await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   if (script) await send("Page.addScriptToEvaluateOnNewDocument", { source: script });
-  const loaded = browser.wait((message) => message.method === "Page.loadEventFired" && message.sessionId === sessionId);
-  await send("Page.navigate", { url });
-  await loaded;
-  const started = Date.now();
-  let ready = "";
-  while (Date.now() - started < 10000) {
-    ready = await evaluate(send, "document.documentElement.dataset.ready || ''");
-    if (ready === "true") break;
-    await new Promise((resolve) => setTimeout(resolve, 40));
+  let failure = await navigateAndBoot(browser, send, sessionId, url);
+  if (failure) {
+    console.error(`picker-wheel test: reloading ${url} after a cancelled boot (${failure})`);
+    failure = await navigateAndBoot(browser, send, sessionId, url);
   }
-  if (ready !== "true") {
-    const resources = await evaluate(send, `JSON.stringify(performance.getEntriesByType("resource").filter((entry) => entry.responseEnd === 0).map((entry) => entry.name))`);
-    stopWatch();
+  if (failure) {
+    const destroyed = browser.wait((message) => message.method === "Target.targetDestroyed" && message.params?.targetId === targetId);
     await browser.send("Target.closeTarget", { targetId }).catch(() => {});
-    throw new Error(`Page did not boot: ${url}\nfailed: ${failed.join(" | ") || "none"}\npending: ${[...inflight.values()].join(" | ") || "none"}\nunfinished: ${resources}`);
+    await destroyed.catch(() => {});
+    throw new Error(`Page did not boot: ${url}\n${failure}`);
   }
   return {
     send,
     async eval(expression) { return evaluate(send, expression); },
     async close() {
-      stopWatch();
-      await browser.send("Target.closeTarget", { targetId });
+      const destroyed = browser.wait((message) => message.method === "Target.targetDestroyed" && message.params?.targetId === targetId, 3000).catch(() => {});
+      await browser.send("Target.closeTarget", { targetId }).catch(() => {});
+      await destroyed;
     },
   };
 }
