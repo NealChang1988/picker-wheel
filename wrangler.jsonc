@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "picker-wheel",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    "run_worker_first": true
+  },
+  "build": { "command": "node scripts/build.js" },
+  "vars": { "NOINDEX": "false" },
+  "env": {
+    "preview": {
+      "name": "picker-wheel-preview",
+      "workers_dev": true,
+      "preview_urls": false,
+      "vars": { "NOINDEX": "true" }
+    }
+  }
+}
