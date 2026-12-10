@@ -62,6 +62,30 @@ test("the pointer slice matches the result across modes", async () => {
   await reduced.close();
 });
 
+test("remove mode counts what is left and announces the last entry before it is recorded", async () => {
+  const opened = await session.open("/", { width: 1280, height: 900, reduced: true, script: "localStorage.clear();" });
+  await opened.eval(`document.querySelector("#mode").value = "remove"; document.querySelector("#mode").dispatchEvent(new Event("change", { bubbles: true })); const box = document.querySelector("#entries"); box.value = "Ann\\nBo\\nCy\\nDee"; box.dispatchEvent(new Event("input", { bubbles: true }));`);
+  const expected = [/3 left/, /2 left/, /Last one: /];
+  let announced = "";
+  for (let i = 0; i < 3; i += 1) {
+    await opened.eval(`document.querySelector("#btn-spin").click()`);
+    const status = await opened.eval(`document.querySelector("#result-status").textContent`);
+    assert.match(status, expected[i], status);
+    if (i === 2) announced = status.replace("Last one: ", "");
+  }
+  await opened.eval(`document.querySelector("#btn-spin").click()`);
+  const fourth = await opened.eval(`({ result: document.querySelector("#result-value").textContent, status: document.querySelector("#result-status").textContent })`);
+  assert.equal(fourth.result, announced);
+  assert.match(fourth.status, /0 left/);
+  assert.doesNotMatch(fourth.status, /Last one/);
+  await opened.eval(`document.querySelector("#btn-spin").click()`);
+  assert.match(await opened.eval(`document.body.innerText`), /Nothing left/);
+  await opened.eval(`(() => { const box = document.querySelector("#entries"); box.value = "Ann\\nBo"; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await opened.eval(`document.querySelector("#btn-spin").click()`);
+  assert.match(await opened.eval(`document.querySelector("#result-status").textContent`), /Last one: /);
+  await opened.close();
+});
+
 test("wheel centre and keyboard spin, and tap text is present", async () => {
   const opened = await session.open("/", { width: 1280, height: 900, reduced: true });
   assert.match(await opened.eval(`document.querySelector("[data-hub]").textContent`), /Tap to spin/);

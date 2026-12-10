@@ -54,8 +54,19 @@ export class Cdp {
             waiter.resolve(message);
           }
         }
+        for (const listener of this.listeners || []) {
+          if (listener.match(message)) listener.handler(message);
+        }
       }
     });
+  }
+  on(match, handler) {
+    this.listeners = this.listeners || [];
+    const listener = { match, handler };
+    this.listeners.push(listener);
+    return () => {
+      this.listeners = this.listeners.filter((item) => item !== listener);
+    };
   }
   send(method, params = {}, sessionId) {
     const id = this.next++;
@@ -92,6 +103,7 @@ export async function launchChrome() {
     ws.addEventListener("error", reject);
   });
   const browser = new Cdp(ws);
+  await browser.send("Target.setDiscoverTargets", { discover: true });
   return {
     browser,
     async close() {
@@ -103,25 +115,45 @@ export async function launchChrome() {
   };
 }
 
-export function startStaticServer(root) {
-  const server = http.createServer((req, res) => {
-    const url = new URL(req.url, "http://127.0.0.1");
-    let pathname = decodeURIComponent(url.pathname);
-    let file = path.join(root, pathname);
-    if (pathname.endsWith("/")) file = path.join(file, "index.html");
-    else if (!path.extname(file)) {
-      if (fs.existsSync(`${file}.html`)) file = `${file}.html`;
-      else if (fs.existsSync(path.join(file, "index.html"))) file = path.join(file, "index.html");
-    }
-    if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-      res.writeHead(404, { "content-type": "text/html; charset=utf-8" });
-      fs.createReadStream(path.join(root, "404.html")).pipe(res);
-      return;
-    }
-    const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".xml": "application/xml", ".txt": "text/plain; charset=utf-8" };
-    res.writeHead(200, { "content-type": types[path.extname(file)] || "application/octet-stream" });
-    fs.createReadStream(file).pipe(res);
+function sendBuffer(res, status, type, data) {
+  const body = Buffer.isBuffer(data) ? data : Buffer.from(data);
+  res.writeHead(status, {
+    "content-type": type,
+    "content-length": body.length,
+    "cache-control": "no-store",
+    connection: "close",
   });
+  res.end(body);
+}
+
+export function startStaticServer(root) {
+  const rootResolved = path.resolve(root);
+  const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".xml": "application/xml", ".txt": "text/plain; charset=utf-8" };
+  const server = http.createServer((req, res) => {
+    try {
+      const url = new URL(req.url || "/", "http://127.0.0.1");
+      let pathname = decodeURIComponent(url.pathname);
+      let file = path.resolve(rootResolved, `.${pathname}`);
+      if (pathname.endsWith("/")) file = path.join(file, "index.html");
+      else if (!path.extname(file)) {
+        if (fs.existsSync(`${file}.html`)) file = `${file}.html`;
+        else if (fs.existsSync(path.join(file, "index.html"))) file = path.join(file, "index.html");
+      }
+      const inside = file === rootResolved || file.startsWith(`${rootResolved}${path.sep}`);
+      if (!inside || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+        const missing = path.join(rootResolved, "404.html");
+        sendBuffer(res, 404, "text/html; charset=utf-8", fs.existsSync(missing) ? fs.readFileSync(missing) : "Not found");
+        return;
+      }
+      sendBuffer(res, 200, types[path.extname(file)] || "application/octet-stream", fs.readFileSync(file));
+    } catch (error) {
+      if (!res.headersSent) sendBuffer(res, 500, "text/plain; charset=utf-8", "Server error");
+      else res.destroy();
+      server.emit("static-error", error);
+    }
+  });
+  server.on("clientError", (_error, socket) => socket.destroy());
+  server.keepAliveTimeout = 1;
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
       const { port } = server.address();
@@ -133,6 +165,27 @@ export function startStaticServer(root) {
   });
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function navigateAndBoot(browser, send, sessionId, url) {
+  await send("Page.setLifecycleEventsEnabled", { enabled: true });
+  const loaded = browser.wait((message) => message.method === "Page.loadEventFired" && message.sessionId === sessionId);
+  const idle = browser.wait((message) => message.method === "Page.lifecycleEvent" && message.sessionId === sessionId && message.params?.name === "networkIdle", 8000).catch(() => {});
+  await send("Page.navigate", { url });
+  await loaded;
+  const started = Date.now();
+  while (Date.now() - started < 8000) {
+    const ready = await evaluate(send, "document.documentElement.dataset.ready || ''");
+    if (ready === "true") return "";
+    await sleep(30);
+  }
+  await idle;
+  const detail = await evaluate(send, `JSON.stringify({ readyState: document.readyState, unfinished: performance.getEntriesByType("resource").filter((entry) => entry.responseEnd === 0).map((entry) => entry.name) })`);
+  return detail || "not ready";
+}
+
 export async function openPage(browser, url, { width = 1280, height = 800, mobile = false, reduced = false, script = "" } = {}) {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
@@ -142,19 +195,25 @@ export async function openPage(browser, url, { width = 1280, height = 800, mobil
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
   if (reduced) await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   if (script) await send("Page.addScriptToEvaluateOnNewDocument", { source: script });
-  const loaded = browser.wait((message) => message.method === "Page.loadEventFired" && message.sessionId === sessionId);
-  await send("Page.navigate", { url });
-  await loaded;
-  const started = Date.now();
-  while (Date.now() - started < 10000) {
-    const ready = await evaluate(send, "document.documentElement.dataset.ready || ''");
-    if (ready === "true") break;
-    await new Promise((resolve) => setTimeout(resolve, 40));
+  let failure = await navigateAndBoot(browser, send, sessionId, url);
+  if (failure) {
+    console.error(`picker-wheel test: reloading ${url} after a cancelled boot (${failure})`);
+    failure = await navigateAndBoot(browser, send, sessionId, url);
+  }
+  if (failure) {
+    const destroyed = browser.wait((message) => message.method === "Target.targetDestroyed" && message.params?.targetId === targetId);
+    await browser.send("Target.closeTarget", { targetId }).catch(() => {});
+    await destroyed.catch(() => {});
+    throw new Error(`Page did not boot: ${url}\n${failure}`);
   }
   return {
     send,
     async eval(expression) { return evaluate(send, expression); },
-    async close() { await browser.send("Target.closeTarget", { targetId }); },
+    async close() {
+      const destroyed = browser.wait((message) => message.method === "Target.targetDestroyed" && message.params?.targetId === targetId, 3000).catch(() => {});
+      await browser.send("Target.closeTarget", { targetId }).catch(() => {});
+      await destroyed;
+    },
   };
 }
 

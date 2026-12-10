@@ -1,6 +1,6 @@
 import { createRng, toWeightUnits } from "../core/rng.js";
 import { parseEntries } from "../core/parse-list.js";
-import { buildSlices } from "../core/wheel.js";
+import { buildSlices, paletteColor } from "../core/wheel.js";
 import { planSpin } from "../core/spin.js";
 import { createHistory } from "../core/history.js";
 import { message } from "../core/messages.js";
@@ -47,7 +47,7 @@ export function mountWheelFamily(root, ctx) {
   let meals = null;
   let meal = "dinner";
   let settings = { mode: "keep", seconds: 5, palette: "calm", sound: false, combine: false, colors: {} };
-  let yes = { chance: 50, maybe: false, labels: YES_LABELS[ctx.lang] || YES_LABELS.en, question: "" };
+  let yes = { chance: 50, maybe: false, labels: (YES_LABELS[ctx.lang] || YES_LABELS.en).slice(), weights: [1, 1, 1], question: "" };
   let numbers = { from: 1, to: 10, step: 1, skip: "" };
   let td = { difficulty: "easy", custom: { truth: { easy: [], party: [] }, dare: { easy: [], party: [] } }, deleted: [] };
   const decks = {
@@ -72,6 +72,9 @@ export function mountWheelFamily(root, ctx) {
     if (fromHash?.settings) yes = { ...yes, ...fromHash.settings, question: "" };
     else if (saved?.settings) yes = { ...yes, ...saved.settings, question: "" };
     yes.question = "";
+    yes.labels = (yes.labels || YES_LABELS[ctx.lang] || YES_LABELS.en).slice(0, 3);
+    while (yes.labels.length < 3) yes.labels.push((YES_LABELS[ctx.lang] || YES_LABELS.en)[yes.labels.length]);
+    yes.weights = Array.isArray(yes.weights) && yes.weights.length === 3 ? yes.weights.map((value) => Number(value) || 0) : [1, 1, 1];
   }
   if (ctx.tool === "numwheel") {
     const source = fromHash?.settings || (!fromHash && saved?.settings) || {};
@@ -102,15 +105,15 @@ export function mountWheelFamily(root, ctx) {
   const pointer = el("div", { class: "pointer", "aria-hidden": "true" });
   wrap.append(pointer, svg);
   const spinBtn = el("button", { type: "button", id: "btn-spin", "data-control": "spin", text: L.spin });
-  wheelCol.append(wrap, spinBtn);
   const placeholder = el("p", { id: "result-placeholder", class: "note", text: message(ctx.lang, "tapOrSpin") });
   const resultValue = el("p", { id: "result-value", class: "result-value" });
   const status = el("p", { id: "result-status", class: "note" });
   const again = el("button", { type: "button", id: "btn-spin-again", class: "secondary", "data-control": "spin-again", text: L.spinAgain });
   const removeOne = el("button", { type: "button", id: "btn-remove-one", class: "secondary", "data-control": "remove-one", text: L.removeOne });
   const restore = el("button", { type: "button", id: "btn-restore", class: "secondary", "data-control": "restore", text: L.restore });
-  resultCol.append(placeholder, resultValue, status, el("div", { class: "row" }, [again, removeOne, restore]));
-  grid.append(wheelCol, resultCol);
+  resultCol.append(resultValue, placeholder, status, el("div", { class: "row" }, [again, removeOne, restore]));
+  wheelCol.append(wrap, spinBtn, resultCol);
+  grid.append(wheelCol);
 
   let area = null;
   const notes = el("div", { id: "notes" });
@@ -130,6 +133,7 @@ export function mountWheelFamily(root, ctx) {
       text = area.value;
       if (ctx.tool === "food") meals[meal] = text;
       picked = new Set();
+      pendingRemove = null;
       persist();
       render();
     });
@@ -148,7 +152,7 @@ export function mountWheelFamily(root, ctx) {
   function currentEntries() {
     if (ctx.tool === "yesno") {
       const names = yes.labels;
-      if (yes.maybe) return { entries: names.slice(0, 3).map((name) => ({ text: name, weight: 1 })) };
+      if (yes.maybe) return { entries: names.slice(0, 3).map((name, index) => ({ text: name, weight: Number(yes.weights[index]) || 0 })) };
       return { entries: [{ text: names[0], weight: yes.chance }, { text: names[1], weight: 100 - yes.chance }] };
     }
     if (ctx.tool === "numwheel") {
@@ -168,6 +172,13 @@ export function mountWheelFamily(root, ctx) {
     return entries.map((entry, index) => (picked.has(index) || toWeightUnits(entry.weight) <= 0 ? -1 : index)).filter((index) => index >= 0);
   }
 
+  function remainingAfterPending(entries) {
+    return entries.map((entry, index) => {
+      if (picked.has(index) || index === pendingRemove || toWeightUnits(entry.weight) <= 0) return -1;
+      return index;
+    }).filter((index) => index >= 0);
+  }
+
   function render() {
     const parsed = currentEntries();
     const entries = parsed.entries || [];
@@ -185,21 +196,35 @@ export function mountWheelFamily(root, ctx) {
       (parsed.errors || []).forEach((item) => errorBox.append(el("p", { class: "error", text: item.message })));
     }
     if (ctx.tool === "numwheel") {
-      if (Number(numbers.from) > Number(numbers.to)) errorBox.append(el("p", { class: "error", text: message(ctx.lang, "fromTo") }));
-      if (!(Number(numbers.step) > 0)) errorBox.append(el("p", { class: "error", text: message(ctx.lang, "step") }));
+      const backwards = Number(numbers.from) > Number(numbers.to);
+      const badStep = !(Number(numbers.step) > 0);
+      if (backwards) errorBox.append(el("p", { class: "error", text: message(ctx.lang, "fromTo") }));
+      if (badStep) errorBox.append(el("p", { class: "error", text: message(ctx.lang, "step") }));
       if (entries.length > 200) {
         const link = pageByTool(ctx.lang, "rng");
         errorBox.append(el("p", { class: "error" }, [message(ctx.lang, "numberWheelLimit"), " ", el("a", { href: link.path, text: link.toolName })]));
+      } else if (!backwards && !badStep && entries.length < 2) {
+        errorBox.append(el("p", { class: "error", text: message(ctx.lang, "needTwoNumbers") }));
       }
+    }
+    if ((ctx.tool === "wheel" || ctx.tool === "food" || ctx.tool === "yesno") && entries.length <= 200) {
+      const positive = entries.filter((entry) => toWeightUnits(entry.weight) > 0).length;
+      if (positive < 2) errorBox.append(el("p", { class: "error", text: message(ctx.lang, "needTwo") }));
     }
     const weights = entries.map((entry, index) => (picked.has(index) ? 0 : entry.weight));
     const slices = entries.length ? buildSlices(weights) : [];
-    const alive = activeIndexes(entries);
-    paintWheel(svg, {
-      slices, names: entries.map((entry) => entry.text), palette: settings.palette, colors: settings.colors,
-      locale: ctx.lang, rotation,
-      hub: alive.length === 1 ? message(ctx.lang, "lastOne", { name: entries[alive[0]].text }) : L.tap,
-    });
+    const shownLeft = remainingAfterPending(entries);
+    const tooMany = entries.length > 200 && (ctx.tool === "wheel" || ctx.tool === "food" || ctx.tool === "numwheel");
+    if (!tooMany) {
+      paintWheel(svg, {
+        slices, names: entries.map((entry) => entry.text), palette: settings.palette, colors: settings.colors,
+        locale: ctx.lang, rotation,
+        hub: settings.mode === "remove" && shownLeft.length === 1 ? message(ctx.lang, "lastOne", { name: entries[shownLeft[0]].text }) : L.tap,
+      });
+      svg.dataset.keptWheel = "1";
+    } else if (svg.dataset.keptWheel !== "1") {
+      paintWheel(svg, { slices: [], names: [], palette: settings.palette, colors: {}, locale: ctx.lang, rotation: 0, hub: L.tap });
+    }
     svg.dataset.duration = String(settings.seconds);
     const table = el("table", {}, [
       el("caption", { text: L.chance }),
@@ -213,9 +238,11 @@ export function mountWheelFamily(root, ctx) {
     const old = entriesCol.querySelector("table");
     if (old) old.replaceWith(table);
     else entriesCol.append(table);
-    const left = alive.length;
     const bits = [];
-    if (settings.mode === "remove") bits.push(left === 1 ? message(ctx.lang, "lastOne", { name: entries[alive[0]].text }) : message(ctx.lang, "left", { n: left }));
+    if (settings.mode === "remove" && entries.length) {
+      if (shownLeft.length === 1) bits.push(message(ctx.lang, "lastOne", { name: entries[shownLeft[0]].text }));
+      else bits.push(message(ctx.lang, "left", { n: shownLeft.length }));
+    }
     if (ctx.tool === "td") {
       const kind = result?.kind || "truth";
       const deck = ensureDeck(kind);
@@ -334,7 +361,7 @@ export function mountWheelFamily(root, ctx) {
     if (ctx.tool === "wheel" || ctx.tool === "food") box.append(field(L.combine, combine, { class: "field inline" }));
     const mode = el("select", { id: "mode", "data-control": "mode" }, [el("option", { value: "keep", text: L.keep }), el("option", { value: "remove", text: L.removeMode })]);
     mode.value = settings.mode;
-    mode.addEventListener("change", () => { settings.mode = mode.value; if (mode.value === "keep") picked = new Set(); persist(); render(); });
+    mode.addEventListener("change", () => { settings.mode = mode.value; if (mode.value === "keep") { picked = new Set(); pendingRemove = null; } persist(); render(); });
     box.append(field(L.mode, mode));
     const seconds = el("input", { type: "range", id: "spin-seconds", "data-control": "seconds", min: "2", max: "10", step: "1", value: String(settings.seconds) });
     seconds.addEventListener("input", () => { settings.seconds = Number(seconds.value); svg.dataset.duration = String(settings.seconds); persist(); });
@@ -365,9 +392,13 @@ export function mountWheelFamily(root, ctx) {
     if (!host || (ctx.tool !== "wheel" && ctx.tool !== "food")) return;
     const parsed = parseEntries(text, { locale: ctx.lang, combineDuplicates: settings.combine });
     host.replaceChildren();
+    let colorSlot = 0;
     parsed.entries.forEach((entry, index) => {
+      const drawn = toWeightUnits(entry.weight) > 0;
+      const fill = settings.colors[entry.text] || (drawn ? paletteColor(settings.palette, colorSlot) : "#d5dde8");
+      if (drawn) colorSlot += 1;
       const weight = el("input", { type: "number", min: "0", max: "1000", step: "0.01", value: String(entry.weight), "data-control": index === 0 ? "weight-0" : `weight-${index}` });
-      const color = el("input", { type: "color", value: settings.colors[entry.text] || "#1f4e79", "data-control": index === 0 ? "color-0" : `color-${index}` });
+      const color = el("input", { type: "color", value: fill, "data-control": index === 0 ? "color-0" : `color-${index}` });
       weight.addEventListener("change", () => {
         const parsedNow = parseEntries(area.value, { locale: ctx.lang, combineDuplicates: false });
         if (parsedNow.entries[index]) parsedNow.entries[index].weight = Number(weight.value);
@@ -382,22 +413,59 @@ export function mountWheelFamily(root, ctx) {
   }
 
   function yesFields() {
+    const defaults = YES_LABELS[ctx.lang] || YES_LABELS.en;
     const question = el("input", { id: "question", type: "text", "data-control": "question", maxlength: "120" });
     const chance = el("input", { id: "yes-chance", type: "number", "data-control": "yes-chance", min: "1", max: "99", value: String(yes.chance) });
     const maybe = el("input", { id: "add-maybe", type: "checkbox", "data-control": "add-maybe" });
     maybe.checked = yes.maybe;
     const labelInputs = yes.labels.map((name, index) => el("input", { type: "text", "data-control": `label-${index}`, value: name, maxlength: "20" }));
     const asked = el("p", { id: "asked", class: "note" });
+    const chanceWrap = field(L.yesChance, chance);
+    chanceWrap.id = "yes-chance-field";
+    const weightWraps = [0, 1, 2].map((index) => {
+      const input = el("input", {
+        id: `yes-weight-${index}`,
+        type: "number",
+        min: "0",
+        max: "1000",
+        step: "0.01",
+        value: String(yes.weights[index] ?? 1),
+        "data-control": `yes-weight-${index}`,
+      });
+      input.addEventListener("input", () => {
+        const next = Number(input.value);
+        yes.weights[index] = Number.isFinite(next) && next > 0 ? next : 0;
+        persistYes();
+        render();
+      });
+      return field(`${yes.labels[index]} ${L.weight}`, input);
+    });
+    const weightRow = el("div", { id: "yes-weights", class: "stack" }, weightWraps);
+    function syncMaybe() {
+      chanceWrap.hidden = Boolean(yes.maybe);
+      weightRow.hidden = !yes.maybe;
+      chance.disabled = Boolean(yes.maybe);
+    }
     question.addEventListener("input", () => { yes.question = question.value; asked.textContent = question.value; });
-    chance.addEventListener("input", () => { yes.chance = Math.min(99, Math.max(1, Number(chance.value) || 50)); render(); });
-    maybe.addEventListener("change", () => { yes.maybe = maybe.checked; chance.disabled = maybe.checked; persistYes(); render(); });
-    labelInputs.forEach((input, index) => input.addEventListener("input", () => { yes.labels[index] = input.value.slice(0, 20) || YES_LABELS[ctx.lang][index]; persistYes(); render(); }));
-    chance.disabled = yes.maybe;
-    return el("div", { class: "stack" }, [field(L.question, question), asked, field(L.yesChance, chance), field(L.addMaybe, maybe, { class: "field inline" }), ...labelInputs.map((input, index) => field(L.truth ? (index === 0 ? yes.labels[0] : index === 1 ? yes.labels[1] : yes.labels[2]) : "", input))]);
+    chance.addEventListener("input", () => {
+      yes.chance = Math.min(99, Math.max(1, Number(chance.value) || 50));
+      persistYes();
+      render();
+    });
+    maybe.addEventListener("change", () => { yes.maybe = maybe.checked; syncMaybe(); persistYes(); render(); });
+    labelInputs.forEach((input, index) => input.addEventListener("input", () => {
+      yes.labels[index] = input.value.slice(0, 20) || defaults[index];
+      const span = weightWraps[index].querySelector("span");
+      if (span) span.textContent = `${yes.labels[index]} ${L.weight}`;
+      persistYes();
+      render();
+    }));
+    syncMaybe();
+    return el("div", { class: "stack" }, [field(L.question, question), asked, chanceWrap, field(L.addMaybe, maybe, { class: "field inline" }), weightRow, ...labelInputs.map((input, index) => field(yes.labels[index], input))]);
   }
 
   function persistYes() {
-    writeStorage(ctx.path, { settings: { chance: yes.chance, maybe: yes.maybe, labels: yes.labels, mode: settings.mode, seconds: settings.seconds, palette: settings.palette, sound: settings.sound } });
+    writeStorage(ctx.path, { settings: { chance: yes.chance, maybe: yes.maybe, labels: yes.labels, weights: yes.weights, mode: settings.mode, seconds: settings.seconds, palette: settings.palette, sound: settings.sound } });
   }
 
   function numberFields() {
@@ -488,7 +556,7 @@ export function mountWheelFamily(root, ctx) {
       });
       tabs.append(button);
     });
-    entriesCol.prepend(tabs);
+    area.after(tabs);
   }
 
   ctx.wheelLike = true;
@@ -496,11 +564,12 @@ export function mountWheelFamily(root, ctx) {
   ctx.resultLines = () => {
     if (!result) return [];
     if (ctx.tool === "td") return [`${result.label}: ${result.question}`];
+    if (ctx.tool === "yesno") return [`${L.answer}: ${result.label}`];
     return [`${L.picked}: ${result.label}`];
   };
   ctx.shareState = () => {
     if (ctx.tool === "food") return { entries: { meals }, settings: { ...settings, meal } };
-    if (ctx.tool === "yesno") return { entries: null, settings: { chance: yes.chance, maybe: yes.maybe, labels: yes.labels, mode: settings.mode, seconds: settings.seconds, palette: settings.palette, sound: settings.sound } };
+    if (ctx.tool === "yesno") return { entries: null, settings: { chance: yes.chance, maybe: yes.maybe, labels: yes.labels, weights: yes.weights, mode: settings.mode, seconds: settings.seconds, palette: settings.palette, sound: settings.sound } };
     if (ctx.tool === "numwheel") return { entries: null, settings: { ...settings, ...numbers } };
     if (ctx.tool === "td") return { entries: null, settings: { difficulty: td.difficulty, custom: td.custom, deleted: td.deleted, mode: settings.mode, seconds: settings.seconds, palette: settings.palette, sound: settings.sound } };
     return { entries: { text }, settings };
@@ -529,7 +598,7 @@ export function mountWheelFamily(root, ctx) {
     persist();
     render();
   });
-  restore.addEventListener("click", () => { picked = new Set(); result = null; live(L.restore); render(); });
+  restore.addEventListener("click", () => { picked = new Set(); pendingRemove = null; result = null; live(L.restore); render(); });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();

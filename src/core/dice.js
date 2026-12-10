@@ -23,6 +23,13 @@ export function formatNotation({ count, sides, modifier = 0, percent = false }) 
   return die;
 }
 
+export function formatRollExpression(faces, modifier = 0) {
+  const body = faces.join(" + ");
+  if (!modifier) return body;
+  if (modifier < 0) return `${body} − ${Math.abs(modifier)}`;
+  return `${body} + ${modifier}`;
+}
+
 export function rollDice(spec, rng) {
   const dice = [];
   for (let i = 0; i < spec.count; i += 1) dice.push(1 + rng.int(spec.sides));

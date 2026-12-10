@@ -37,6 +37,8 @@ function probe() {
     spin: spin ? Math.round(spin.getBoundingClientRect().bottom + scrollY) : null,
     boxTop: box ? Math.round(box.getBoundingClientRect().top + scrollY) : null,
     wheelTop: wheel ? Math.round(wheel.getBoundingClientRect().top + scrollY) : null,
+    wheelW: wheel ? Math.round(wheel.getBoundingClientRect().width) : null,
+    wheelBottom: wheel ? Math.round(wheel.getBoundingClientRect().bottom + scrollY) : null,
     errors: window.__errors || [],
     headerH: Math.round(document.querySelector(".site-header").getBoundingClientRect().height),
     menu: getComputedStyle(document.querySelector(".menu-toggle")).display,
@@ -72,6 +74,8 @@ test("pages fit 320, 375, and 1280 and open with the example", async () => {
         assert.deepEqual(small, [], `${route} ${width} ${small}`);
         if (["wheel", "yesno", "numwheel", "food", "td"].includes(page.tool)) {
           assert.ok(data.spin <= 812, `${route} spin ${data.spin}`);
+          assert.ok(data.wheelW >= 200, `${route} ${width} wheel ${data.wheelW}`);
+          if (width === 375) assert.ok(data.wheelW >= 220, `${route} wheel ${data.wheelW}`);
           if (data.boxTop != null) assert.ok(data.boxTop <= 812 * 1.6, `${route} box ${data.boxTop}`);
         }
       }
@@ -87,6 +91,10 @@ test("pages fit 320, 375, and 1280 and open with the example", async () => {
         if (page.tool === "card") assert.equal(data.cards, 1);
         if (page.tool === "card") assert.match(data.status, /51/);
         if (page.tool === "team") assert.equal(data.teams, "4,3,3");
+        if (["wheel", "yesno", "numwheel", "food", "td"].includes(page.tool)) {
+          assert.ok(data.spin <= 800, `${route} desktop spin ${data.spin}`);
+          assert.ok(data.wheelBottom <= 800, `${route} desktop wheel ${data.wheelBottom}`);
+        }
         if (page.tool === "wheel" || page.tool === "food") {
           const side = await opened.eval(`(() => {
             const wheel = document.querySelector(".wheel-col").getBoundingClientRect();
@@ -94,6 +102,18 @@ test("pages fit 320, 375, and 1280 and open with the example", async () => {
             return wheel.right <= box.left + 2 && wheel.top < box.bottom && box.top < wheel.bottom;
           })()`);
           assert.equal(side, true, route);
+        }
+        if (page.tool === "wheel") {
+          const home = await opened.eval(`(() => {
+            const spin = document.querySelector("#btn-spin").getBoundingClientRect();
+            const more = document.querySelector(".more-tools").getBoundingClientRect();
+            const featured = document.querySelector(".featured").getBoundingClientRect();
+            const wheel = document.querySelector("[data-wheel]").getBoundingClientRect();
+            return { spin: Math.round(spin.bottom), more: Math.round(more.top), featured: Math.round(featured.bottom), wheel: Math.round(wheel.top) };
+          })()`);
+          assert.ok(home.spin <= 800, `${route} desktop spin ${home.spin}`);
+          assert.ok(home.more > home.spin, `${route} more tools ${home.more} vs spin ${home.spin}`);
+          assert.ok(home.featured <= home.wheel + 1, `${route} featured ${home.featured} wheel ${home.wheel}`);
         }
       }
       await opened.close();
@@ -137,6 +157,64 @@ test("200 entries do not widen the wheel page", async () => {
   })()`);
   assert.ok(data <= 376, String(data));
   await opened.close();
+});
+
+test("the result sits under the spin button on wheel pages", async () => {
+  const pages = ["/", "/yes-or-no-wheel/", "/number-wheel/", "/food-wheel/", "/truth-or-dare-wheel/"];
+  for (const width of [375, 1280]) {
+    for (const route of pages) {
+      const opened = await session.open(route, { width, height: width === 1280 ? 800 : 812, mobile: width < 900, reduced: true, script: "localStorage.clear();" });
+      await opened.eval(`document.querySelector("#btn-spin").click()`);
+      const landed = await opened.eval(`new Promise((resolve) => {
+        const started = performance.now();
+        const timer = setInterval(() => {
+          const state = document.querySelector("[data-wheel]").dataset.state;
+          const text = document.querySelector("#result-value").textContent.trim();
+          if (state === "idle" && text && performance.now() - started > 40) { clearInterval(timer); resolve(text); }
+          if (performance.now() - started > 4000) { clearInterval(timer); resolve(""); }
+        }, 20);
+      })`);
+      assert.ok(landed, `${route} ${width} result`);
+      const gap = await opened.eval(`(() => {
+        const spin = document.querySelector("#btn-spin").getBoundingClientRect();
+        const value = document.querySelector("#result-value").getBoundingClientRect();
+        const wheel = document.querySelector("[data-wheel]").getBoundingClientRect();
+        return { gap: value.top - spin.bottom, wheel: wheel.width, wheelBottom: wheel.bottom + scrollY, spin: spin.bottom + scrollY, result: value.bottom + scrollY };
+      })()`);
+      assert.ok(gap.gap <= 40 && gap.gap > -8, `${route} ${width} gap ${gap.gap}`);
+      if (width === 375) {
+        assert.ok(gap.wheel >= 220, `${route} wheel ${gap.wheel}`);
+        assert.ok(gap.spin <= 812, `${route} spin ${gap.spin}`);
+        assert.ok(gap.result <= 812, `${route} result ${gap.result}`);
+      }
+      if (width === 1280) {
+        assert.ok(gap.spin <= 800, `${route} spin ${gap.spin}`);
+        assert.ok(gap.wheelBottom <= 800, `${route} wheel ${gap.wheelBottom}`);
+      }
+      await opened.close();
+    }
+    const letters = await session.open("/random-letter-generator/", { width, height: width === 1280 ? 800 : 812, mobile: width < 900, reduced: true, script: "localStorage.clear();" });
+    await letters.eval(`document.querySelector("#show-as").value = "wheel"; document.querySelector("#show-as").dispatchEvent(new Event("change", { bubbles: true })); document.querySelector("#btn-spin").click();`);
+    const letterLanded = await letters.eval(`new Promise((resolve) => {
+      const started = performance.now();
+      const timer = setInterval(() => {
+        const state = document.querySelector("[data-wheel]").dataset.state;
+        const text = document.querySelector("#result-value").textContent.trim();
+        if (state === "idle" && text && performance.now() - started > 40) { clearInterval(timer); resolve(text); }
+        if (performance.now() - started > 4000) { clearInterval(timer); resolve(""); }
+      }, 20);
+    })`);
+    assert.ok(letterLanded, `letter wheel ${width}`);
+    const letterGap = await letters.eval(`(() => {
+      const spin = document.querySelector("#btn-spin").getBoundingClientRect();
+      const value = document.querySelector("#result-value").getBoundingClientRect();
+      return value.top - spin.bottom;
+    })()`);
+    assert.ok(letterGap <= 40 && letterGap > -8, `letter wheel ${width} gap ${letterGap}`);
+    assert.equal(await letters.eval(`document.querySelector("#letter-count").disabled`), true);
+    assert.equal(await letters.eval(`document.querySelector("#letter-count").value`), "1");
+    await letters.close();
+  }
 });
 
 test("reduced motion has no long animation", async () => {
