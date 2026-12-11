@@ -159,20 +159,27 @@ export function mountInstant(root, ctx) {
       if (output.parentElement !== grid) grid.append(output);
       return;
     }
+    const revealBtn = ctx.tool === "name" && settings.reveal === "one" ? root.querySelector("#btn-reveal-next") : null;
+    if (revealBtn) {
+      revealBtn.after(output);
+      return;
+    }
     const button = primaryButton();
     if (button) button.after(output);
   }
   function showNearAction() {
     placeResult();
     if (!window.matchMedia("(max-width: 899px)").matches) return;
-    const button = primaryButton();
-    if (!button) return;
-    const btn = button.getBoundingClientRect();
+    const revealBtn = ctx.tool === "name" && settings.reveal === "one" ? root.querySelector("#btn-reveal-next") : null;
+    const anchor = revealBtn || primaryButton();
+    if (!anchor) return;
+    const btn = anchor.getBoundingClientRect();
     const box = resultValue.getBoundingClientRect();
     if (box.height <= 0) return;
-    const overflow = box.bottom - window.innerHeight;
-    if (overflow > 0) window.scrollBy(0, overflow + 12);
-    else if (box.top < 0 || box.top - btn.bottom > 40) window.scrollTo({ top: Math.max(0, window.scrollY + btn.top - 12), behavior: "auto" });
+    const top = Math.min(btn.top, box.top);
+    const bottom = Math.max(btn.bottom, box.bottom);
+    if (top < 8) window.scrollBy(0, top - 12);
+    else if (bottom > window.innerHeight - 8) window.scrollBy(0, bottom - (window.innerHeight - 12));
   }
   function saveSettings() {
     writeStorage(ctx.path, { text: usesList(ctx.tool) ? area.value : undefined, settings: shareSettings() });

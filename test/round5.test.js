@@ -19,6 +19,8 @@ function names(count) {
   return Array.from({ length: count }, (_, index) => `Student ${index + 1}`);
 }
 
+const CLASS_NAMES = ["Liam", "Emma", "Olivia", "Noah", "Ava", "Mia", "Lucas", "Sofia", "Ethan", "Amelia", "James", "Charlotte", "Benjamin", "Evelyn", "Henry", "Harper", "Jack", "Ella", "Leo", "Scarlett", "Owen", "Grace", "Wyatt", "Chloe", "Isaac", "Nora", "Caleb", "Hannah", "Ryan", "Zoe"];
+
 test("instant results stay under the main button at 375", async () => {
   const pages = PAGES.filter((page) => INSTANT[page.tool]);
   assert.ok(pages.length >= 21, String(pages.length));
@@ -45,10 +47,12 @@ test("instant results stay under the main button at 375", async () => {
     await new Promise((resolve) => setTimeout(resolve, 40));
     const next = await opened.eval(`(() => {
       const value = document.querySelector("#result-value").getBoundingClientRect();
-      return { text: document.querySelector("#result-value").textContent, top: value.top, bottom: value.bottom };
+      const button = document.querySelector("#btn-reveal-next").getBoundingClientRect();
+      return { text: document.querySelector("#result-value").textContent, top: value.top, bottom: value.bottom, buttonTop: button.top, buttonBottom: button.bottom };
     })()`);
     assert.notEqual(next.text.trim(), first.trim(), path);
     assert.ok(next.top >= 0 && next.bottom <= 812, `${path} reveal ${next.top}-${next.bottom}`);
+    assert.ok(next.buttonTop >= 0 && next.buttonBottom <= 812, `${path} reveal button ${next.buttonTop}-${next.buttonBottom}`);
     await opened.close();
   }
 });
@@ -57,28 +61,67 @@ function labelProbe() {
   const wheel = document.querySelector(".wheel-svg").getBoundingClientRect();
   const cx = wheel.left + wheel.width / 2;
   const cy = wheel.top + wheel.height / 2;
-  const radius = wheel.width / 2;
+  const rim = (wheel.width / 2) * 0.96;
+  function cornersOf(node) {
+    const box = node.getBBox();
+    const matrix = node.getScreenCTM();
+    return [[box.x, box.y], [box.x + box.width, box.y], [box.x, box.y + box.height], [box.x + box.width, box.y + box.height]].map(([x, y]) => {
+      const point = new DOMPoint(x, y).matrixTransform(matrix);
+      return [point.x, point.y];
+    });
+  }
+  function overlaps(a, b) {
+    const axes = [];
+    for (const poly of [a, b]) {
+      for (let i = 0; i < poly.length; i += 1) {
+        const next = poly[(i + 1) % poly.length];
+        axes.push([-(next[1] - poly[i][1]), next[0] - poly[i][0]]);
+      }
+    }
+    return axes.every(([ax, ay]) => {
+      const len = Math.hypot(ax, ay) || 1;
+      const nx = ax / len;
+      const ny = ay / len;
+      let aMin = Infinity;
+      let aMax = -Infinity;
+      let bMin = Infinity;
+      let bMax = -Infinity;
+      for (const [x, y] of a) {
+        const p = x * nx + y * ny;
+        aMin = Math.min(aMin, p);
+        aMax = Math.max(aMax, p);
+      }
+      for (const [x, y] of b) {
+        const p = x * nx + y * ny;
+        bMin = Math.min(bMin, p);
+        bMax = Math.max(bMax, p);
+      }
+      return aMax >= bMin - 0.4 && bMax >= aMin - 0.4;
+    });
+  }
   const labels = [...document.querySelectorAll(".slice-label")].map((node) => {
-    const rect = node.getBoundingClientRect();
-    const corners = [[rect.left, rect.top], [rect.right, rect.top], [rect.left, rect.bottom], [rect.right, rect.bottom]];
-    const outside = corners.some(([x, y]) => Math.hypot(x - cx, y - cy) > radius + 2);
-    return { text: node.textContent, left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, outside, transform: node.getAttribute("transform") || "" };
+    const corners = cornersOf(node);
+    return {
+      text: node.textContent,
+      corners,
+      outside: corners.some(([x, y]) => Math.hypot(x - cx, y - cy) > rim + 1.5),
+      font: parseFloat(node.getAttribute("font-size")) * (wheel.width / 200),
+      transform: node.getAttribute("transform") || "",
+    };
   });
-  let overlaps = 0;
+  let hits = 0;
   for (let i = 0; i < labels.length; i += 1) {
     for (let j = i + 1; j < labels.length; j += 1) {
-      const a = labels[i];
-      const b = labels[j];
-      const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-      const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-      if (width > 0.6 && height > 0.6) overlaps += 1;
+      if (overlaps(labels[i].corners, labels[j].corners)) hits += 1;
     }
   }
   return {
     count: labels.length,
-    overlaps,
+    overlaps: hits,
     outside: labels.filter((label) => label.outside).map((label) => label.text),
     radial: labels.every((label) => label.transform.includes("rotate")),
+    minFont: labels.reduce((min, label) => Math.min(min, label.font), 99),
+    texts: labels.map((label) => label.text),
   };
 }
 
@@ -90,14 +133,21 @@ test("wheel labels stay radial, separate, and inside the disc", async () => {
     assert.equal(foodLabels.overlaps, 0, `food overlaps ${width}`);
     assert.deepEqual(foodLabels.outside, [], `food clip ${width} ${foodLabels.outside}`);
     assert.equal(foodLabels.radial, true);
+    assert.ok(foodLabels.texts.includes("Paella"), foodLabels.texts.join(","));
+    assert.ok(foodLabels.texts.every((label) => !label.endsWith("…") || [...label].length >= 8), foodLabels.texts.join(","));
+    assert.ok(foodLabels.minFont >= 7, `food font ${foodLabels.minFont}`);
     await food.close();
     for (const count of [24, 30]) {
       const opened = await session.open("/", { width, height: width === 375 ? 812 : 800, mobile: width < 900, script: "localStorage.clear();" });
-      await opened.eval(`(() => { const box = document.querySelector("#entries"); box.value = ${JSON.stringify(names(count).join("\n"))}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      await opened.eval(`(() => { const box = document.querySelector("#entries"); box.value = ${JSON.stringify(CLASS_NAMES.slice(0, count).join("\n"))}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
       const report = await opened.eval(`(${labelProbe})()`);
       assert.equal(report.count, count, `${count} ${width}`);
       assert.equal(report.overlaps, 0, `${count} overlaps ${width}`);
       assert.deepEqual(report.outside, [], `${count} clip ${width} ${report.outside}`);
+      assert.ok(report.texts.includes("Liam") && report.texts.includes("Emma") && report.texts.includes("Olivia"), `${count} ${width} ${report.texts.join(",")}`);
+      assert.ok(report.texts.every((label) => CLASS_NAMES.includes(label) || [...label].length >= 6), `${count} ${width} short ${report.texts.join(",")}`);
+      assert.ok(!report.texts.some((label) => /^.{1,2}…$/.test(label)), `${count} ${width} ${report.texts.join(",")}`);
+      assert.ok(report.minFont >= 7, `${count} ${width} font ${report.minFont}`);
       await opened.close();
     }
   }
@@ -130,6 +180,10 @@ test("a long line and 201 lines answer next to Spin", async () => {
   })()`);
   assert.match(afterLong.note, /60/);
   assert.ok(afterLong.result.trim(), "long line produced no result");
+  assert.ok([...afterLong.result].length <= 60, afterLong.result);
+  const stored = await long.eval(`document.querySelector("#entries").value.split("\\n")[0]`);
+  assert.equal([...stored].length, 60, stored);
+  assert.ok(stored.endsWith("…"));
   assert.ok(afterLong.gap <= 40 && afterLong.noteTop >= 0 && afterLong.noteBottom <= 812, JSON.stringify(afterLong));
   await long.close();
   const over = await session.open("/", { width: 375, height: 812, mobile: true, reduced: true, script: "localStorage.clear();" });
@@ -145,7 +199,9 @@ test("a long line and 201 lines answer next to Spin", async () => {
 });
 
 test("fullscreen is light, large, and hides the share group", async () => {
-  const opened = await session.open("/", { width: 1280, height: 800, script: "localStorage.clear();" });
+  const opened = await session.open("/", { width: 1280, height: 800, reduced: true, script: "localStorage.clear();" });
+  await opened.eval(`document.querySelector("#btn-spin").click()`);
+  await new Promise((resolve) => setTimeout(resolve, 40));
   await opened.eval(`document.querySelector("#btn-fullscreen").click()`);
   await new Promise((resolve) => setTimeout(resolve, 80));
   const view = await opened.eval(`(() => {
@@ -166,15 +222,30 @@ test("fullscreen is light, large, and hides the share group", async () => {
   })()`);
   assert.equal(view.full, true);
   assert.ok(view.wheel >= 450, String(view.wheel));
+  const fitted = await opened.eval(`(() => {
+    const boxes = {
+      exit: document.querySelector("#btn-exit-fullscreen").getBoundingClientRect(),
+      pointer: document.querySelector(".pointer").getBoundingClientRect(),
+      wheel: document.querySelector(".wheel-wrap").getBoundingClientRect(),
+      spin: document.querySelector("#btn-spin").getBoundingClientRect(),
+      result: document.querySelector("#result-value").getBoundingClientRect(),
+    };
+    return Object.fromEntries(Object.entries(boxes).map(([key, rect]) => [key, { top: rect.top, bottom: rect.bottom, height: rect.height }]));
+  })()`);
+  for (const [key, rect] of Object.entries(fitted)) {
+    assert.ok(rect.height > 0 && rect.top >= 0 && rect.bottom <= 800, `${key} ${rect.top}-${rect.bottom}`);
+  }
   assert.equal(view.share, "none");
   assert.ok(view.spin >= 44);
   assert.notEqual(view.exit, "none");
   assert.ok(!/0,\s*0,\s*0/.test(view.bg), view.bg);
   assert.ok(/28,\s*36,\s*48|1c2430/i.test(view.color) || view.color.includes("28"), view.color);
   await opened.close();
-  const fallback = await session.open("/", { width: 1280, height: 800, script: "localStorage.clear();" });
+  const fallback = await session.open("/", { width: 1280, height: 800, reduced: true, script: "localStorage.clear();" });
+  await fallback.eval(`document.querySelector("#btn-spin").click()`);
   await fallback.eval(`(() => { const stage = document.querySelector(".wheel-col"); stage.requestFullscreen = () => Promise.reject(new Error("unavailable")); })()`);
   await fallback.eval(`document.querySelector("#btn-fullscreen").click()`);
+  await new Promise((resolve) => setTimeout(resolve, 80));
   const overlay = await fallback.eval(`(() => {
     const stage = document.querySelector(".wheel-col");
     const style = getComputedStyle(stage);
@@ -186,6 +257,19 @@ test("fullscreen is light, large, and hides the share group", async () => {
   assert.ok(overlay.width >= 1200, String(overlay.width));
   assert.ok(overlay.height >= 700, String(overlay.height));
   assert.ok(overlay.wheel >= 450, String(overlay.wheel));
+  const fittedFallback = await fallback.eval(`(() => {
+    const boxes = {
+      exit: document.querySelector("#btn-exit-fullscreen").getBoundingClientRect(),
+      pointer: document.querySelector(".pointer").getBoundingClientRect(),
+      wheel: document.querySelector(".wheel-wrap").getBoundingClientRect(),
+      spin: document.querySelector("#btn-spin").getBoundingClientRect(),
+      result: document.querySelector("#result-value").getBoundingClientRect(),
+    };
+    return Object.fromEntries(Object.entries(boxes).map(([key, rect]) => [key, { top: rect.top, bottom: rect.bottom, height: rect.height }]));
+  })()`);
+  for (const [key, rect] of Object.entries(fittedFallback)) {
+    assert.ok(rect.height > 0 && rect.top >= 0 && rect.bottom <= 800, `fallback ${key} ${rect.top}-${rect.bottom}`);
+  }
   await fallback.eval(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
   assert.equal(await fallback.eval(`document.querySelector(".wheel-col").classList.contains("is-fullscreen")`), false);
   await fallback.close();

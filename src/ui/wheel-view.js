@@ -12,19 +12,47 @@ function radialLabel(name, start, sweep) {
   if (!(sweep > 0) || !name) return null;
   const mid = start + sweep / 2;
   const sweepRad = (sweep * Math.PI) / 180;
-  const sep = 2 * 72 * Math.sin(Math.max(sweepRad, 0.02) / 2);
-  const natural = sep * 0.28;
-  if (natural < 2.4) return null;
-  const font = Math.min(6.8, Math.max(5, natural));
-  const maxChars = Math.max(3, Math.min(12, Math.floor((sep * 0.58) / (font * 0.52))));
+  const rim = 96;
+  const hub = 34;
+  // Glyph boxes in the page font are taller than the font-size, so the
+  // slice arc has to clear that box, not the em square.
+  const boxRatio = 1.42;
+  const fit = 0.78;
+  const charEm = 0.52;
+  const safeOuter = (size) => {
+    const half = size * boxRatio * 0.5;
+    return Math.sqrt(Math.max(16, (rim - 1.5) ** 2 - half ** 2)) - 1;
+  };
+  const target = 6.5;
+  const cap = 8.5;
+  let inner = hub;
+  let font = Math.min(cap, (fit * inner * sweepRad) / boxRatio);
+  if (font < target) {
+    const needed = (target * boxRatio) / (fit * sweepRad);
+    const room = safeOuter(target);
+    const minRadial = target * charEm * 4;
+    if (needed > room - minRadial) {
+      inner = Math.max(hub, room - Math.max(minRadial, 16));
+      font = Math.min(target, (fit * inner * sweepRad) / boxRatio);
+      if (font < 2.6) return null;
+    } else {
+      inner = needed;
+      font = target;
+    }
+  }
+  const outer = safeOuter(font);
+  const radial = outer - inner - 0.8;
+  if (radial < font * charEm * 2) return null;
+  const maxChars = Math.max(1, Math.floor(radial / (font * charEm)));
   const flip = mid > 90 && mid < 270;
-  const [x, y] = polar(100, 100, 74, mid);
+  const radius = flip ? outer : inner;
+  const [x, y] = polar(100, 100, radius, mid);
   return {
     x, y,
     font: Math.round(font * 10) / 10,
     rotate: (flip ? mid + 180 : mid) - 90,
-    anchor: "middle",
-    text: shortenLabel(name, Math.min(12, maxChars)),
+    anchor: "start",
+    text: shortenLabel(name, Math.min(18, maxChars)),
   };
 }
 

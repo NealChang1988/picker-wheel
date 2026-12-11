@@ -19,6 +19,17 @@ function linesToText(entries) {
   return entries.map((entry) => (entry.weight === 1 ? entry.text : `${entry.text}\t${entry.weight}`)).join("\n");
 }
 
+function clampEntryText(entries) {
+  let shortened = false;
+  const next = entries.map((entry) => {
+    const chars = [...entry.text];
+    if (chars.length <= 60) return entry;
+    shortened = true;
+    return { ...entry, text: `${chars.slice(0, 59).join("")}…` };
+  });
+  return { entries: next, shortened };
+}
+
 function numberList(from, to, step, skip) {
   if (!(to >= from) || !(step > 0)) return { error: true, values: [] };
   const values = [];
@@ -125,6 +136,8 @@ export function mountWheelFamily(root, ctx) {
   grid.append(wheelCol);
 
   let area = null;
+  let shortenedNotice = false;
+  let noticeFor = "";
   const notes = el("div", { id: "notes" });
   const errorBox = el("div", { id: "form-error" });
   if (ctx.tool === "wheel" || ctx.tool === "food") {
@@ -190,7 +203,24 @@ export function mountWheelFamily(root, ctx) {
 
   function render() {
     const parsed = currentEntries();
-    const entries = parsed.entries || [];
+    let entries = parsed.entries || [];
+    let shortened = false;
+    if (ctx.tool === "wheel" || ctx.tool === "food") {
+      const clamped = clampEntryText(entries);
+      entries = clamped.entries;
+      shortened = clamped.shortened;
+      if (shortened && area) {
+        const nextText = linesToText(entries);
+        if (text !== nextText) {
+          text = nextText;
+          area.value = nextText;
+          if (ctx.tool === "food") meals[meal] = text;
+          persist();
+        }
+        shortenedNotice = true;
+        noticeFor = text;
+      } else if (text !== noticeFor) shortenedNotice = false;
+    }
     notes.replaceChildren();
     errorBox.replaceChildren();
     (parsed.notes || []).forEach((note) => notes.append(el("p", { class: "note", text: note })));
@@ -257,7 +287,7 @@ export function mountWheelFamily(root, ctx) {
     }
     status.textContent = bits.filter(Boolean).join(" · ");
     const nearSpin = [];
-    if ((ctx.tool === "wheel" || ctx.tool === "food") && entries.some((entry) => [...entry.text].length > 60)) nearSpin.push(message(ctx.lang, "shortened"));
+    if (shortened || shortenedNotice) nearSpin.push(message(ctx.lang, "shortened"));
     if (entries.length > 200) {
       const limit = [...errorBox.querySelectorAll(".error")].map((node) => node.textContent.trim()).find((line) => line.includes("200"));
       if (limit) nearSpin.push(limit);
