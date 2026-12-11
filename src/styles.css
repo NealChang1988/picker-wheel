@@ -174,7 +174,8 @@ h2 { font-size: 1.25rem; margin: 0 0 8px; }
 .note { color: var(--muted); margin: 4px 0; }
 .error { color: var(--danger); font-weight: 700; margin: 4px 0; }
 .result-value { font-size: 2rem; line-height: 1.2; font-weight: 700; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-#result-value:empty, #result-placeholder:empty, #result-status:empty { display: none; }
+#result-value:empty, #result-placeholder:empty, #result-status:empty, #spin-note:empty { display: none; }
+.wheel-exit { display: none; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; background: #fff; }
 caption { text-align: left; font-weight: 700; padding: 8px 0; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; vertical-align: top; }
@@ -238,6 +239,53 @@ footer { padding: 8px 16px 28px; max-width: 1120px; margin: 0 auto; display: fle
     gap: 24px;
     align-items: start;
   }
+}
+.wheel-col:fullscreen,
+.wheel-col:-webkit-full-screen,
+.wheel-col.is-fullscreen {
+  background: #f6f4ef;
+  color: #1c2430;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+  height: 100%;
+  padding: 24px;
+  overflow: auto;
+  box-sizing: border-box;
+}
+.wheel-col:fullscreen::backdrop,
+.wheel-col:-webkit-full-screen::backdrop {
+  background: #f6f4ef;
+}
+.wheel-col:fullscreen .wheel-wrap,
+.wheel-col:fullscreen .wheel-svg,
+.wheel-col:-webkit-full-screen .wheel-wrap,
+.wheel-col:-webkit-full-screen .wheel-svg,
+.wheel-col.is-fullscreen .wheel-wrap,
+.wheel-col.is-fullscreen .wheel-svg {
+  width: min(72vh, 80vw);
+  max-width: 640px;
+}
+.wheel-col:fullscreen #result-value,
+.wheel-col:-webkit-full-screen #result-value,
+.wheel-col.is-fullscreen #result-value {
+  color: #1c2430;
+  font-size: 3rem;
+  text-align: center;
+}
+.wheel-col:fullscreen [data-group="share"],
+.wheel-col:-webkit-full-screen [data-group="share"],
+.wheel-col.is-fullscreen [data-group="share"] {
+  display: none !important;
+}
+.wheel-col:fullscreen .wheel-exit,
+.wheel-col:-webkit-full-screen .wheel-exit,
+.wheel-col.is-fullscreen .wheel-exit {
+  display: inline-flex;
+  align-self: flex-end;
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

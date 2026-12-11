@@ -8,6 +8,24 @@ function polar(cx, cy, radius, deg) {
   return [cx + radius * Math.sin(rad), cy - radius * Math.cos(rad)];
 }
 
+function radialLabel(name, start, sweep) {
+  if (!(sweep > 0) || !name) return null;
+  const mid = start + sweep / 2;
+  const sweepRad = (sweep * Math.PI) / 180;
+  const sep = 2 * 72 * Math.sin(Math.max(sweepRad, 0.02) / 2);
+  const font = Math.min(6.8, Math.max(5, sep * 0.28));
+  const maxChars = Math.max(3, Math.min(12, Math.floor((sep * 0.58) / (font * 0.52))));
+  const flip = mid > 90 && mid < 270;
+  const [x, y] = polar(100, 100, 74, mid);
+  return {
+    x, y,
+    font: Math.round(font * 10) / 10,
+    rotate: (flip ? mid + 180 : mid) - 90,
+    anchor: "middle",
+    text: shortenLabel(name, Math.min(12, maxChars)),
+  };
+}
+
 function slicePath(start, sweep) {
   if (sweep >= 359.9) return "M 100 4 A 96 96 0 1 1 99.99 4 Z";
   const [x1, y1] = polar(100, 100, 96, start);
@@ -78,17 +96,20 @@ export function paintWheel(svg, { slices, names, palette, colors, locale, hub, r
     path.setAttribute("aria-label", `${name}: ${pct}, ${degrees}°`);
     rotor.append(path);
     summary.push(`${name} ${pct}`);
-    if (slice.sweep >= 8) {
-      const [x, y] = polar(100, 100, 62, slice.start + offset + slice.sweep / 2);
+    const label = radialLabel(name, slice.start + offset, slice.sweep);
+    if (label) {
       const text = document.createElementNS(NS, "text");
-      text.setAttribute("x", String(x));
-      text.setAttribute("y", String(y));
-      text.setAttribute("text-anchor", "middle");
+      text.setAttribute("x", String(label.x));
+      text.setAttribute("y", String(label.y));
+      text.setAttribute("transform", `rotate(${label.rotate} ${label.x} ${label.y})`);
+      text.setAttribute("text-anchor", label.anchor);
       text.setAttribute("dominant-baseline", "middle");
       text.setAttribute("fill", contrastInk(fill));
-      text.setAttribute("font-size", "8");
+      text.setAttribute("font-size", String(label.font));
       text.setAttribute("pointer-events", "none");
-      text.textContent = shortenLabel(name, 12);
+      text.setAttribute("class", "slice-label");
+      text.dataset.labelIndex = String(slice.index);
+      text.textContent = label.text;
       rotor.append(text);
     }
   });
