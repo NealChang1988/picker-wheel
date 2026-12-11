@@ -38,6 +38,8 @@ export function mountInstant(root, ctx) {
   let nameSource = null;
   let currentNames = null;
   let debounceTimer = 0;
+  let teamTimer = 0;
+  let armScroll = false;
   let updateReveal = () => {};
   if (fromHash?.entries?.text != null) text = fromHash.entries.text;
   else if (!fromHash && saved?.text != null) text = saved.text;
@@ -64,6 +66,7 @@ export function mountInstant(root, ctx) {
         settings.removed = [];
         changed();
         if (ctx.tool === "list") schedule(runList);
+        if (ctx.tool === "team") scheduleTeam();
       }),
       button("btn-example", L.loadExample, () => {
         area.value = defaultText(ctx);
@@ -72,6 +75,7 @@ export function mountInstant(root, ctx) {
         settings.removed = [];
         changed();
         if (ctx.tool === "list") schedule(runList);
+        if (ctx.tool === "team") scheduleTeam();
         live(L.loadExample);
       }),
     ]));
@@ -83,6 +87,7 @@ export function mountInstant(root, ctx) {
       }
       changed();
       if (ctx.tool === "list") schedule(runList);
+      if (ctx.tool === "team") scheduleTeam();
     });
   }
 
@@ -131,6 +136,51 @@ export function mountInstant(root, ctx) {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(fn, 100);
   }
+  function scheduleTeam() {
+    clearTimeout(teamTimer);
+    teamTimer = setTimeout(runTeam, 200);
+  }
+  function primaryButton() {
+    if (ctx.tool === "letter" && settings.mode === "wheel") {
+      const spin = root.querySelector("#btn-spin");
+      if (spin) return spin;
+    }
+    const id = { dice: "btn-roll", coin: "btn-flip", card: "btn-draw", list: "btn-shuffle-again", team: "btn-shuffle-again" }[ctx.tool] || "btn-pick";
+    return root.querySelector(`#${id}`);
+  }
+  function placeResult() {
+    const spin = ctx.tool === "letter" && settings.mode === "wheel" ? root.querySelector("#btn-spin") : null;
+    if (spin) {
+      spin.after(output);
+      return;
+    }
+    const mobile = window.matchMedia("(max-width: 899px)").matches;
+    if (!mobile) {
+      if (output.parentElement !== grid) grid.append(output);
+      return;
+    }
+    const revealBtn = ctx.tool === "name" && settings.reveal === "one" ? root.querySelector("#btn-reveal-next") : null;
+    if (revealBtn) {
+      revealBtn.after(output);
+      return;
+    }
+    const button = primaryButton();
+    if (button) button.after(output);
+  }
+  function showNearAction() {
+    placeResult();
+    if (!window.matchMedia("(max-width: 899px)").matches) return;
+    const revealBtn = ctx.tool === "name" && settings.reveal === "one" ? root.querySelector("#btn-reveal-next") : null;
+    const anchor = revealBtn || primaryButton();
+    if (!anchor) return;
+    const btn = anchor.getBoundingClientRect();
+    const box = resultValue.getBoundingClientRect();
+    if (box.height <= 0) return;
+    const top = Math.min(btn.top, box.top);
+    const bottom = Math.max(btn.bottom, box.bottom);
+    if (top < 8) window.scrollBy(0, top - 12);
+    else if (bottom > window.innerHeight - 8) window.scrollBy(0, bottom - (window.innerHeight - 12));
+  }
   function saveSettings() {
     writeStorage(ctx.path, { text: usesList(ctx.tool) ? area.value : undefined, settings: shareSettings() });
   }
@@ -152,6 +202,7 @@ export function mountInstant(root, ctx) {
     status.textContent = next?.status || "";
     resultValue.dataset.historyCount = String(history.length);
     ctx.refreshActions?.();
+    if (armScroll) showNearAction();
   }
 
   function runName(options = {}) {
@@ -256,6 +307,7 @@ export function mountInstant(root, ctx) {
     const count = inputs.querySelector("#letter-count");
     if (count) count.disabled = false;
     if (output.parentElement !== grid) grid.append(output);
+    placeResult();
   }
 
   function showLetterWheel(pool) {
@@ -285,8 +337,9 @@ export function mountInstant(root, ctx) {
     });
     const note = el("p", { id: "letter-wheel-note", class: "note", text: message(ctx.lang, "letterWheelNote") });
     inputs.append(wrap, spin);
-    spin.insertAdjacentElement("afterend", output);
-    output.insertAdjacentElement("afterend", note);
+    spin.after(output);
+    output.after(note);
+    placeResult();
     status.textContent = message(ctx.lang, "lettersPool", { n: pool.length });
   }
 
@@ -535,6 +588,9 @@ export function mountInstant(root, ctx) {
   if (ctx.tool === "card") runCard();
   if (ctx.tool === "team") runTeam();
   if (ctx.linkNote) errorBox.append(el("p", { class: "error", text: ctx.linkNote }));
+  placeResult();
+  armScroll = true;
+  window.matchMedia("(max-width: 899px)").addEventListener("change", placeResult);
 
   function numInput(id, value, onChange) {
     const input = el("input", { id, "data-control": id, type: "number", value: String(value) });

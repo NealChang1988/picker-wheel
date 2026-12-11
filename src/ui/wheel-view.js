@@ -8,6 +8,54 @@ function polar(cx, cy, radius, deg) {
   return [cx + radius * Math.sin(rad), cy - radius * Math.cos(rad)];
 }
 
+function radialLabel(name, start, sweep) {
+  if (!(sweep > 0) || !name) return null;
+  const mid = start + sweep / 2;
+  const sweepRad = (sweep * Math.PI) / 180;
+  const rim = 96;
+  const hub = 34;
+  // Glyph boxes in the page font are taller than the font-size, so the
+  // slice arc has to clear that box, not the em square.
+  const boxRatio = 1.42;
+  const fit = 0.78;
+  const charEm = 0.52;
+  const safeOuter = (size) => {
+    const half = size * boxRatio * 0.5;
+    return Math.sqrt(Math.max(16, (rim - 1.5) ** 2 - half ** 2)) - 1;
+  };
+  const target = 6.5;
+  const cap = 8.5;
+  let inner = hub;
+  let font = Math.min(cap, (fit * inner * sweepRad) / boxRatio);
+  if (font < target) {
+    const needed = (target * boxRatio) / (fit * sweepRad);
+    const room = safeOuter(target);
+    const minRadial = target * charEm * 4;
+    if (needed > room - minRadial) {
+      inner = Math.max(hub, room - Math.max(minRadial, 16));
+      font = Math.min(target, (fit * inner * sweepRad) / boxRatio);
+      if (font < 2.6) return null;
+    } else {
+      inner = needed;
+      font = target;
+    }
+  }
+  const outer = safeOuter(font);
+  const radial = outer - inner - 0.8;
+  if (radial < font * charEm * 2) return null;
+  const maxChars = Math.max(1, Math.floor(radial / (font * charEm)));
+  const flip = mid > 90 && mid < 270;
+  const radius = flip ? outer : inner;
+  const [x, y] = polar(100, 100, radius, mid);
+  return {
+    x, y,
+    font: Math.round(font * 10) / 10,
+    rotate: (flip ? mid + 180 : mid) - 90,
+    anchor: "start",
+    text: shortenLabel(name, Math.min(18, maxChars)),
+  };
+}
+
 function slicePath(start, sweep) {
   if (sweep >= 359.9) return "M 100 4 A 96 96 0 1 1 99.99 4 Z";
   const [x1, y1] = polar(100, 100, 96, start);
@@ -78,17 +126,20 @@ export function paintWheel(svg, { slices, names, palette, colors, locale, hub, r
     path.setAttribute("aria-label", `${name}: ${pct}, ${degrees}°`);
     rotor.append(path);
     summary.push(`${name} ${pct}`);
-    if (slice.sweep >= 8) {
-      const [x, y] = polar(100, 100, 62, slice.start + offset + slice.sweep / 2);
+    const label = radialLabel(name, slice.start + offset, slice.sweep);
+    if (label) {
       const text = document.createElementNS(NS, "text");
-      text.setAttribute("x", String(x));
-      text.setAttribute("y", String(y));
-      text.setAttribute("text-anchor", "middle");
+      text.setAttribute("x", String(label.x));
+      text.setAttribute("y", String(label.y));
+      text.setAttribute("transform", `rotate(${label.rotate} ${label.x} ${label.y})`);
+      text.setAttribute("text-anchor", label.anchor);
       text.setAttribute("dominant-baseline", "middle");
       text.setAttribute("fill", contrastInk(fill));
-      text.setAttribute("font-size", "8");
+      text.setAttribute("font-size", String(label.font));
       text.setAttribute("pointer-events", "none");
-      text.textContent = shortenLabel(name, 12);
+      text.setAttribute("class", "slice-label");
+      text.dataset.labelIndex = String(slice.index);
+      text.textContent = label.text;
       rotor.append(text);
     }
   });

@@ -19,6 +19,17 @@ function linesToText(entries) {
   return entries.map((entry) => (entry.weight === 1 ? entry.text : `${entry.text}\t${entry.weight}`)).join("\n");
 }
 
+function clampEntryText(entries) {
+  let shortened = false;
+  const next = entries.map((entry) => {
+    const chars = [...entry.text];
+    if (chars.length <= 60) return entry;
+    shortened = true;
+    return { ...entry, text: `${chars.slice(0, 59).join("")}…` };
+  });
+  return { entries: next, shortened };
+}
+
 function numberList(from, to, step, skip) {
   if (!(to >= from) || !(step > 0)) return { error: true, values: [] };
   const values = [];
@@ -105,17 +116,28 @@ export function mountWheelFamily(root, ctx) {
   const pointer = el("div", { class: "pointer", "aria-hidden": "true" });
   wrap.append(pointer, svg);
   const spinBtn = el("button", { type: "button", id: "btn-spin", "data-control": "spin", text: L.spin });
+  const spinNote = el("p", { id: "spin-note", class: "note" });
   const placeholder = el("p", { id: "result-placeholder", class: "note", text: message(ctx.lang, "tapOrSpin") });
   const resultValue = el("p", { id: "result-value", class: "result-value" });
   const status = el("p", { id: "result-status", class: "note" });
   const again = el("button", { type: "button", id: "btn-spin-again", class: "secondary", "data-control": "spin-again", text: L.spinAgain });
   const removeOne = el("button", { type: "button", id: "btn-remove-one", class: "secondary", "data-control": "remove-one", text: L.removeOne });
   const restore = el("button", { type: "button", id: "btn-restore", class: "secondary", "data-control": "restore", text: L.restore });
-  resultCol.append(resultValue, placeholder, status, el("div", { class: "row" }, [again, removeOne, restore]));
-  wheelCol.append(wrap, spinBtn, resultCol);
+  resultCol.append(spinNote, resultValue, placeholder, status, el("div", { class: "row" }, [again, removeOne, restore]));
+  const exitFull = el("button", { type: "button", id: "btn-exit-fullscreen", class: "secondary wheel-exit", text: L.close });
+  exitFull.addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    wheelCol.classList.remove("is-fullscreen");
+  });
+  wheelCol.append(exitFull, wrap, spinBtn, resultCol);
+  document.addEventListener("fullscreenchange", () => {
+    wheelCol.classList.toggle("is-fullscreen", document.fullscreenElement === wheelCol);
+  });
   grid.append(wheelCol);
 
   let area = null;
+  let shortenedNotice = false;
+  let noticeFor = "";
   const notes = el("div", { id: "notes" });
   const errorBox = el("div", { id: "form-error" });
   if (ctx.tool === "wheel" || ctx.tool === "food") {
@@ -181,7 +203,24 @@ export function mountWheelFamily(root, ctx) {
 
   function render() {
     const parsed = currentEntries();
-    const entries = parsed.entries || [];
+    let entries = parsed.entries || [];
+    let shortened = false;
+    if (ctx.tool === "wheel" || ctx.tool === "food") {
+      const clamped = clampEntryText(entries);
+      entries = clamped.entries;
+      shortened = clamped.shortened;
+      if (shortened && area) {
+        const nextText = linesToText(entries);
+        if (text !== nextText) {
+          text = nextText;
+          area.value = nextText;
+          if (ctx.tool === "food") meals[meal] = text;
+          persist();
+        }
+        shortenedNotice = true;
+        noticeFor = text;
+      } else if (text !== noticeFor) shortenedNotice = false;
+    }
     notes.replaceChildren();
     errorBox.replaceChildren();
     (parsed.notes || []).forEach((note) => notes.append(el("p", { class: "note", text: note })));
@@ -191,8 +230,6 @@ export function mountWheelFamily(root, ctx) {
         const link = pageByTool(ctx.lang, "name");
         errorBox.append(el("p", { class: "error" }, [message(ctx.lang, "wheelLimit"), " ", el("a", { href: link.path, text: link.toolName })]));
       }
-      const tooLong = entries.find((entry) => [...entry.text].length > 60);
-      if (tooLong) errorBox.append(el("p", { class: "error", text: message(ctx.lang, "entryLength", { max: 60 }) }));
       (parsed.errors || []).forEach((item) => errorBox.append(el("p", { class: "error", text: item.message })));
     }
     if (ctx.tool === "numwheel") {
@@ -249,6 +286,13 @@ export function mountWheelFamily(root, ctx) {
       bits.push(message(ctx.lang, "used", { used: deck.used(), total: deck.total() }));
     }
     status.textContent = bits.filter(Boolean).join(" · ");
+    const nearSpin = [];
+    if (shortened || shortenedNotice) nearSpin.push(message(ctx.lang, "shortened"));
+    if (entries.length > 200) {
+      const limit = [...errorBox.querySelectorAll(".error")].map((node) => node.textContent.trim()).find((line) => line.includes("200"));
+      if (limit) nearSpin.push(limit);
+    }
+    spinNote.textContent = nearSpin.join(" ");
     removeOne.hidden = settings.mode === "remove" || !result;
     ctx.refreshActions?.();
     weightEditor();
@@ -378,8 +422,17 @@ export function mountWheelFamily(root, ctx) {
       full.addEventListener("click", () => {
         live(L.fullscreen);
         const stage = wheelCol;
-        if (document.fullscreenElement) document.exitFullscreen();
-        else stage.requestFullscreen?.().catch(() => {});
+        if (document.fullscreenElement) {
+          document.exitFullscreen();
+          return;
+        }
+        if (stage.classList.contains("is-fullscreen")) {
+          stage.classList.remove("is-fullscreen");
+          return;
+        }
+        const request = stage.requestFullscreen?.();
+        if (request && request.catch) request.catch(() => stage.classList.add("is-fullscreen"));
+        else stage.classList.add("is-fullscreen");
       });
       box.append(full);
     }
@@ -600,6 +653,9 @@ export function mountWheelFamily(root, ctx) {
   });
   restore.addEventListener("click", () => { picked = new Set(); pendingRemove = null; result = null; live(L.restore); render(); });
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && wheelCol.classList.contains("is-fullscreen") && document.fullscreenElement !== wheelCol) {
+      wheelCol.classList.remove("is-fullscreen");
+    }
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       spin();
