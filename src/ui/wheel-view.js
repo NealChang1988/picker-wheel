@@ -13,7 +13,9 @@ function radialLabel(name, start, sweep) {
   const mid = start + sweep / 2;
   const sweepRad = (sweep * Math.PI) / 180;
   const sep = 2 * 72 * Math.sin(Math.max(sweepRad, 0.02) / 2);
-  const font = Math.min(6.8, Math.max(5, sep * 0.28));
+  const natural = sep * 0.28;
+  if (natural < 2.4) return null;
+  const font = Math.min(6.8, Math.max(5, natural));
   const maxChars = Math.max(3, Math.min(12, Math.floor((sep * 0.58) / (font * 0.52))));
   const flip = mid > 90 && mid < 270;
   const [x, y] = polar(100, 100, 74, mid);

@@ -396,6 +396,10 @@ export function mountWheelFamily(root, ctx) {
           document.exitFullscreen();
           return;
         }
+        if (stage.classList.contains("is-fullscreen")) {
+          stage.classList.remove("is-fullscreen");
+          return;
+        }
         const request = stage.requestFullscreen?.();
         if (request && request.catch) request.catch(() => stage.classList.add("is-fullscreen"));
         else stage.classList.add("is-fullscreen");
@@ -619,6 +623,9 @@ export function mountWheelFamily(root, ctx) {
   });
   restore.addEventListener("click", () => { picked = new Set(); pendingRemove = null; result = null; live(L.restore); render(); });
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && wheelCol.classList.contains("is-fullscreen") && document.fullscreenElement !== wheelCol) {
+      wheelCol.classList.remove("is-fullscreen");
+    }
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       spin();

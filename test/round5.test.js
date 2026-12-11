@@ -108,7 +108,13 @@ test("wheel labels stay radial, separate, and inside the disc", async () => {
   await many.eval(`document.querySelector("#btn-spin").click()`);
   const landed = await many.eval(`document.querySelector("#result-value").textContent`);
   assert.match(landed, /Student /);
+  const crowded = await session.open("/", { width: 375, height: 812, mobile: true, script: "localStorage.clear();" });
+  await crowded.eval(`(() => { const box = document.querySelector("#entries"); box.value = ${JSON.stringify(names(200).join("\n"))}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  const thin = await crowded.eval(`(${labelProbe})()`);
+  assert.equal(thin.count, 0, "narrow slices keep their names off the wheel");
+  assert.equal(thin.overlaps, 0);
   await many.close();
+  await crowded.close();
 });
 
 test("a long line and 201 lines answer next to Spin", async () => {
@@ -166,6 +172,23 @@ test("fullscreen is light, large, and hides the share group", async () => {
   assert.ok(!/0,\s*0,\s*0/.test(view.bg), view.bg);
   assert.ok(/28,\s*36,\s*48|1c2430/i.test(view.color) || view.color.includes("28"), view.color);
   await opened.close();
+  const fallback = await session.open("/", { width: 1280, height: 800, script: "localStorage.clear();" });
+  await fallback.eval(`(() => { const stage = document.querySelector(".wheel-col"); stage.requestFullscreen = () => Promise.reject(new Error("unavailable")); })()`);
+  await fallback.eval(`document.querySelector("#btn-fullscreen").click()`);
+  const overlay = await fallback.eval(`(() => {
+    const stage = document.querySelector(".wheel-col");
+    const style = getComputedStyle(stage);
+    const wheel = document.querySelector(".wheel-wrap").getBoundingClientRect();
+    return { on: stage.classList.contains("is-fullscreen"), position: style.position, width: stage.getBoundingClientRect().width, height: stage.getBoundingClientRect().height, wheel: wheel.width };
+  })()`);
+  assert.equal(overlay.on, true);
+  assert.equal(overlay.position, "fixed");
+  assert.ok(overlay.width >= 1200, String(overlay.width));
+  assert.ok(overlay.height >= 700, String(overlay.height));
+  assert.ok(overlay.wheel >= 450, String(overlay.wheel));
+  await fallback.eval(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+  assert.equal(await fallback.eval(`document.querySelector(".wheel-col").classList.contains("is-fullscreen")`), false);
+  await fallback.close();
 });
 
 test("team pages rebuild from the pasted list", async () => {
