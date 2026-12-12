@@ -1,4 +1,4 @@
-export const SITE_NAME = "Random Pickers";
+export const SITE_NAME = "Pick and Wheel";
 
 const D = "\u2013";
 
