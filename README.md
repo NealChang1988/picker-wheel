@@ -1,4 +1,4 @@
-# Random Pickers
+# Pick and Wheel
 
 A static, browser-only site for wheels, name picks, shuffles, coins, dice, numbers, cards, and teams. English, Spanish, French, and Japanese pages are generated into `dist/`. Nothing you type is sent to a server.
 
@@ -26,4 +26,4 @@ SITE_URL=https://picker-wheel-preview.<account>.workers.dev NOINDEX=1 npx wrangl
 
 There is no `/ads.txt` in this version. Add one only after an ad account is approved. The production Worker in `wrangler.jsonc` has `workers_dev` turned off because there is no domain yet.
 
-The site name is the placeholder `Random Pickers` in `src/site.config.js` (`SITE_NAME`). Changing that one constant updates the header, manifest, and copied result text.
+The site name is `Pick and Wheel` in `src/site.config.js` (`SITE_NAME`). The domain is `https://pickandwheel.com`. Changing that one constant updates the header, manifest, and copied result text.
