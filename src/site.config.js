@@ -147,7 +147,7 @@ export const INFO_PAGES = [
     toolName: "Privacy",
     keyword: "privacy",
     h1: "Privacy",
-    description: "Privacy notes for this site: lists stay in this browser, share links omit results, we set no cookies now, and future ads would be explained here first.",
+    description: "Privacy notes: lists stay in this browser. Google Analytics 4 counts visits with ads off and without query strings. Future ads would be explained here first.",
   },
 ];
 

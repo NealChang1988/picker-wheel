@@ -27,7 +27,7 @@ button, input, select, textarea, summary, .btn {
   font: inherit;
   font-size: 16px;
 }
-button, .btn, summary {
+button, .btn, summary, .nav-direct {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
@@ -81,7 +81,15 @@ textarea { min-height: 140px; resize: vertical; }
   display: inline-flex;
   align-items: center;
 }
-.desktop-nav { display: flex; gap: 4px; min-width: 0; }
+.desktop-nav { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; min-width: 0; }
+.site-header .brand,
+.site-header .nav-group-btn,
+.site-header .nav-direct,
+.site-header .lang-switch a,
+.site-header .menu-toggle {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 .lang-switch { display: flex; gap: 2px; margin-left: auto; flex: none; }
 .lang-switch a {
   min-height: 44px;
@@ -95,7 +103,7 @@ textarea { min-height: 140px; resize: vertical; }
 .lang-switch a[aria-current="true"], .nav-group.is-current > .nav-group-btn { font-weight: 700; }
 .menu-toggle { display: none; }
 .nav-group { position: relative; }
-.nav-group-btn, .nav-direct { white-space: nowrap; border-color: transparent; }
+.nav-group-btn, .nav-direct { white-space: nowrap; border-color: transparent; text-decoration: none; }
 .nav-panel {
   display: none;
   position: absolute;
