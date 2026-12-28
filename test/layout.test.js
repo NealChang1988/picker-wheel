@@ -121,6 +121,41 @@ test("pages fit 320, 375, and 1280 and open with the example", async () => {
   }
 });
 
+function headerAlignProbe() {
+  const header = document.querySelector(".site-header");
+  const nodes = [...header.querySelectorAll(".brand, .nav-group-btn, .nav-direct, .lang-switch a")].filter((el) => {
+    const style = getComputedStyle(el);
+    return style.display !== "none" && style.visibility !== "hidden" && el.getBoundingClientRect().height > 0;
+  });
+  const items = nodes.map((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const text = range.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return {
+      label: (el.textContent || "").trim().replace(/\s+/g, " "),
+      mid: (text.top + text.bottom) / 2,
+      top: box.top,
+      whiteSpace: style.whiteSpace,
+      wrap: text.height > parseFloat(style.lineHeight) + 2,
+    };
+  });
+  const mids = items.map((item) => item.mid);
+  const tops = items.map((item) => item.top);
+  return {
+    headerH: header.getBoundingClientRect().height,
+    scroll: document.documentElement.scrollWidth,
+    view: document.documentElement.clientWidth,
+    headerScroll: header.scrollWidth,
+    headerClient: header.clientWidth,
+    midDelta: mids.length ? Math.max(...mids) - Math.min(...mids) : 0,
+    topDelta: tops.length ? Math.max(...tops) - Math.min(...tops) : 0,
+    wrapped: items.filter((item) => item.wrap || item.whiteSpace !== "nowrap").map((item) => item.label),
+    items,
+  };
+}
+
 test("desktop header is one row and the phone menu reaches every tool", async () => {
   for (const page of PAGES) {
     for (const width of [1024, 1280]) {
@@ -143,6 +178,47 @@ test("desktop header is one row and the phone menu reaches every tool", async ()
     await phone.eval(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
     assert.equal(await phone.eval(`document.querySelector("#menu-panel").hidden`), true);
     await phone.close();
+  }
+});
+
+test("header labels stay on one line and share a vertical center", async () => {
+  const pages = [
+    ...PAGES.filter((page) => page.tool === "wheel" || page.lang === "fr"),
+    { path: "/about" },
+    { path: "/privacy" },
+  ];
+  for (const width of [1280, 1366, 1440]) {
+    for (const page of pages) {
+      const opened = await session.open(page.path, { width, height: 800, script: guardScript });
+      const data = await opened.eval(`(${headerAlignProbe})()`);
+      assert.ok(data.headerH < 80, `${page.path} ${width} header ${data.headerH}`);
+      assert.ok(data.scroll <= width + 1, `${page.path} ${width} scroll ${data.scroll}`);
+      assert.ok(data.headerScroll <= data.headerClient + 1, `${page.path} ${width} header overflow ${data.headerScroll}`);
+      assert.ok(data.midDelta <= 3, `${page.path} ${width} midDelta ${data.midDelta} ${JSON.stringify(data.items)}`);
+      assert.ok(data.topDelta <= 3, `${page.path} ${width} topDelta ${data.topDelta}`);
+      assert.deepEqual(data.wrapped, [], `${page.path} ${width} wrapped ${data.wrapped}`);
+      await opened.close();
+    }
+  }
+  for (const page of pages) {
+    const opened = await session.open(page.path, { width: 375, height: 812, mobile: true, script: guardScript });
+    const data = await opened.eval(`(${headerAlignProbe})()`);
+    assert.ok(data.scroll <= 376, `${page.path} 375 scroll ${data.scroll}`);
+    const visible = await opened.eval(`(() => {
+      const brand = document.querySelector(".brand").getBoundingClientRect();
+      const toggle = document.querySelector(".menu-toggle").getBoundingClientRect();
+      const langs = [...document.querySelectorAll(".lang-switch a")].map((el) => el.getBoundingClientRect());
+      return {
+        brandTop: brand.top,
+        toggleTop: toggle.top,
+        langTop: langs[0]?.top || 0,
+        overflow: document.documentElement.scrollWidth,
+        toggleWrap: getComputedStyle(document.querySelector(".menu-toggle")).whiteSpace,
+      };
+    })()`);
+    assert.ok(Math.abs(visible.brandTop - visible.toggleTop) <= 3, `${page.path} 375 brand/menu`);
+    assert.ok(visible.langTop > visible.brandTop, `${page.path} 375 language row`);
+    await opened.close();
   }
 });
 

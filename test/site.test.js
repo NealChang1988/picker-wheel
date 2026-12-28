@@ -90,8 +90,14 @@ test("every listed page exists with the exact title, h1, and social tags", () =>
     descriptions.add(meta(html, "description"));
     assert.match(html, /mailto:alan\.chang198807@gmail\.com/);
     assert.equal(html.includes("<form"), false);
-    assert.equal(/<script(?![^>]*\ssrc=)[^>]*>[\s\S]*?<\/script>/.test(html), false);
+    assert.equal(/<script(?![^>]*\ssrc=)(?![^>]*type="application\/ld\+json")[^>]*>[\s\S]*?<\/script>/.test(html), false);
     assert.equal(/<script[^>]+src="https?:/.test(html), false);
+    assert.equal(html.includes("aggregateRating"), false);
+    assert.equal(html.includes("FAQPage"), false);
+    assert.equal(html.includes("HowTo"), false);
+    assert.match(html, /<script src="\/assets\/analytics\.js"><\/script>/);
+    assert.equal(html.includes("gtag('event', 'page_view')"), false);
+    assert.equal(html.includes('gtag("event", "page_view")'), false);
   }
 });
 
@@ -120,8 +126,84 @@ test("hreflang sets, language switcher, sitemap, and robots", () => {
   assert.match(hidden, /Disallow: \//);
   assert.match(read(fileFor("/").replace(out, noindexDir)), /name="robots" content="noindex"/);
   assert.match(read(path.join(noindexDir, "_headers")), /X-Robots-Tag: noindex/);
-  assert.match(read(path.join(out, "_headers")), /Content-Security-Policy:/);
-  assert.match(read(path.join(out, "_headers")), /connect-src 'none'/);
+  const headers = read(path.join(out, "_headers"));
+  assert.match(headers, /Content-Security-Policy:/);
+  assert.match(headers, /script-src 'self' https:\/\/www\.googletagmanager\.com/);
+  assert.equal(headers.includes("'unsafe-inline'"), false);
+  assert.match(headers, /connect-src https:\/\/www\.google-analytics\.com https:\/\/\*\.google-analytics\.com https:\/\/\*\.analytics\.google\.com https:\/\/www\.googletagmanager\.com/);
+  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/\*\.google-analytics\.com/);
+  assert.match(headers, /Referrer-Policy: strict-origin(?:\n|$)/);
+  assert.equal(headers.includes("strict-origin-when-cross-origin"), false);
+});
+
+test("GA4 analytics script uses consent defaults and clean URLs", () => {
+  const analytics = read(path.join(out, "assets", "analytics.js"));
+  assert.match(analytics, /G-29FNDWH826/);
+  assert.match(analytics, /gtag\("consent", "default"/);
+  assert.match(analytics, /ad_storage: "denied"/);
+  assert.match(analytics, /ad_user_data: "denied"/);
+  assert.match(analytics, /ad_personalization: "denied"/);
+  assert.match(analytics, /analytics_storage: "granted"/);
+  assert.match(analytics, /allow_google_signals: false/);
+  assert.match(analytics, /allow_ad_personalization_signals: false/);
+  assert.match(analytics, /restricted_data_processing: true/);
+  assert.match(analytics, /window\.location\.origin \+ window\.location\.pathname/);
+  assert.match(analytics, /page_location: cleanUrl/);
+  assert.match(analytics, /page_path: window\.location\.pathname/);
+  assert.match(analytics, /page_referrer: cleanReferrer/);
+  assert.match(analytics, /send_page_view: true/);
+  assert.match(analytics, /gtag\("js", new Date\(\)\)/);
+  assert.match(analytics, /googletagmanager\.com\/gtag\/js\?id=/);
+  assert.equal((analytics.match(/send_page_view:\s*true/g) || []).length, 1);
+  assert.equal(/gtag\(\s*["']event["']\s*,\s*["']page_view["']/.test(analytics), false);
+  assert.equal((analytics.match(/gtag\(\s*["']config["']/g) || []).length, 1);
+});
+
+test("tool pages include WebApplication JSON-LD without ratings", () => {
+  assert.equal(PAGES.length, 41);
+  for (const page of PAGES) {
+    const html = read(fileFor(page.path));
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    assert.equal(blocks.length, 1, page.path);
+    const data = JSON.parse(blocks[0][1]);
+    assert.equal(data["@context"], "https://schema.org");
+    assert.equal(data["@type"], "WebApplication");
+    assert.equal(data.name, page.toolName);
+    assert.equal(data.description, page.description);
+    assert.equal(data.url, page.path === "/" ? "https://example.com/" : `https://example.com${page.path}`);
+    assert.equal(data.inLanguage, page.lang);
+    assert.equal(data.applicationCategory, "UtilitiesApplication");
+    assert.equal(data.operatingSystem, "Any");
+    assert.equal(data.browserRequirements, "Requires JavaScript. Runs locally in your browser.");
+    assert.equal(data.isAccessibleForFree, true);
+    assert.deepEqual(data.offers, { "@type": "Offer", price: "0", priceCurrency: "USD" });
+    assert.equal("aggregateRating" in data, false);
+    assert.equal(html.includes("aggregateRating"), false);
+  }
+  for (const pagePath of ["/", "/es/", "/fr/", "/ja/"]) {
+    const html = read(fileFor(pagePath));
+    assert.match(html, /"@type":"WebApplication"/);
+  }
+  for (const file of walk(out).filter((item) => item.endsWith(".html"))) {
+    const html = read(file);
+    assert.equal(html.includes("aggregateRating"), false, file);
+    assert.equal(html.includes("FAQPage"), false, file);
+    assert.equal(/"@type"\s*:\s*"HowTo"/.test(html), false, file);
+  }
+  for (const pagePath of ["/about", "/privacy", "/404.html"]) {
+    assert.equal(read(fileFor(pagePath)).includes("application/ld+json"), false, pagePath);
+  }
+  assert.equal(existsSync(path.join(out, "llms.txt")), false);
+});
+
+test("privacy page explains GA4 privacy settings", () => {
+  const html = read(fileFor("/privacy"));
+  assert.match(html, /Google Analytics 4/);
+  assert.match(html, /Ad personalization is disabled/);
+  assert.match(html, /does not collect query parameters/);
+  assert.match(html, /lists and items you type/);
+  assert.match(html, /All tool data stays in the browser/);
+  assert.match(html, /aggregate traffic counts/);
 });
 
 test("navigation groups, related links, and no extra pages", () => {

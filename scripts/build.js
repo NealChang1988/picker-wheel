@@ -103,6 +103,28 @@ function footerHtml(lang) {
   </footer>`;
 }
 
+function toolJsonLd(page, siteUrl) {
+  if (!page.tool) return "";
+  const data = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: page.toolName,
+    description: page.description,
+    url: absoluteUrl(siteUrl, page.path),
+    inLanguage: page.lang,
+    applicationCategory: "UtilitiesApplication",
+    operatingSystem: "Any",
+    browserRequirements: "Requires JavaScript. Runs locally in your browser.",
+    isAccessibleForFree: true,
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+    },
+  };
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+}
+
 function headHtml(page, siteUrl, noindex) {
   const url = absoluteUrl(siteUrl, page.path === "/404.html" ? "/404.html" : page.path);
   const image = absoluteUrl(siteUrl, ogImagePath(page.tool));
@@ -124,6 +146,8 @@ ${noindex ? `<meta name="robots" content="noindex">` : ""}
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/styles.css">
+<script src="/assets/analytics.js"></script>
+${toolJsonLd(page, siteUrl)}
 ${alternates}`;
 }
 
@@ -170,7 +194,8 @@ function infoMain(page) {
       <p>Lists and settings are saved only in this browser's local storage and are never sent to a server.</p>
       <p>The share link keeps the list after #, which browsers do not send to servers. Links never contain a result.</p>
       <p>The result history lives only while the page is open.</p>
-      <p>We set no cookies ourselves.</p>
+      <p>This site uses privacy-focused Google Analytics 4 for aggregate traffic counts. Ad personalization is disabled. Analytics does not collect query parameters or the lists and items you type. All tool data stays in the browser.</p>
+      <p>Google Analytics may set cookies used only for those aggregate counts.</p>
       <p>The site may show third-party ads (for example Google AdSense) in the future, which would use cookies, and this page will be updated before that happens.</p>
       <p>You can contact the project by email.</p>
     </main>`;
@@ -226,6 +251,8 @@ export function buildSite({ outDir, siteUrl, noindex }) {
   cpSync(path.join(ROOT, "src", "ui"), path.join(outDir, "src", "ui"), { recursive: true });
   cpSync(path.join(ROOT, "src", "site.config.js"), path.join(outDir, "src", "site.config.js"));
   cpSync(path.join(ROOT, "src", "styles.css"), path.join(outDir, "styles.css"));
+  mkdirSync(path.join(outDir, "assets"), { recursive: true });
+  cpSync(path.join(ROOT, "src", "analytics.js"), path.join(outDir, "assets", "analytics.js"));
   writeFileSync(path.join(outDir, "favicon.svg"), iconSvg());
   writeFileSync(path.join(outDir, "favicon-32.png"), paintIcon(32));
   writeFileSync(path.join(outDir, "apple-touch-icon.png"), paintIcon(180));
@@ -256,9 +283,9 @@ export function buildSite({ outDir, siteUrl, noindex }) {
   writeFileSync(path.join(outDir, "sitemap.xml"), sitemap(origin));
   const headers = [
     "/*",
-    "  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'",
+    "  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://*.google-analytics.com; font-src 'self'; connect-src https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; form-action 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'",
     "  X-Content-Type-Options: nosniff",
-    "  Referrer-Policy: strict-origin-when-cross-origin",
+    "  Referrer-Policy: strict-origin",
     noindex ? "  X-Robots-Tag: noindex" : "",
   ].filter(Boolean).join("\n") + "\n";
   writeFileSync(path.join(outDir, "_headers"), headers);
