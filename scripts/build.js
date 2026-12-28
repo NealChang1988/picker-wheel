@@ -103,6 +103,28 @@ function footerHtml(lang) {
   </footer>`;
 }
 
+function toolJsonLd(page, siteUrl) {
+  if (!page.tool) return "";
+  const data = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: page.toolName,
+    description: page.description,
+    url: absoluteUrl(siteUrl, page.path),
+    inLanguage: page.lang,
+    applicationCategory: "UtilitiesApplication",
+    operatingSystem: "Any",
+    browserRequirements: "Requires JavaScript. Runs locally in your browser.",
+    isAccessibleForFree: true,
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+    },
+  };
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+}
+
 function headHtml(page, siteUrl, noindex) {
   const url = absoluteUrl(siteUrl, page.path === "/404.html" ? "/404.html" : page.path);
   const image = absoluteUrl(siteUrl, ogImagePath(page.tool));
@@ -125,6 +147,7 @@ ${noindex ? `<meta name="robots" content="noindex">` : ""}
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/styles.css">
 <script src="/assets/analytics.js"></script>
+${toolJsonLd(page, siteUrl)}
 ${alternates}`;
 }
 

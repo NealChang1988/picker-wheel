@@ -90,8 +90,11 @@ test("every listed page exists with the exact title, h1, and social tags", () =>
     descriptions.add(meta(html, "description"));
     assert.match(html, /mailto:alan\.chang198807@gmail\.com/);
     assert.equal(html.includes("<form"), false);
-    assert.equal(/<script(?![^>]*\ssrc=)[^>]*>[\s\S]*?<\/script>/.test(html), false);
+    assert.equal(/<script(?![^>]*\ssrc=)(?![^>]*type="application\/ld\+json")[^>]*>[\s\S]*?<\/script>/.test(html), false);
     assert.equal(/<script[^>]+src="https?:/.test(html), false);
+    assert.equal(html.includes("aggregateRating"), false);
+    assert.equal(html.includes("FAQPage"), false);
+    assert.equal(html.includes("HowTo"), false);
     assert.match(html, /<script src="\/assets\/analytics\.js"><\/script>/);
     assert.equal(html.includes("gtag('event', 'page_view')"), false);
     assert.equal(html.includes('gtag("event", "page_view")'), false);
@@ -154,6 +157,43 @@ test("GA4 analytics script uses consent defaults and clean URLs", () => {
   assert.equal((analytics.match(/send_page_view:\s*true/g) || []).length, 1);
   assert.equal(/gtag\(\s*["']event["']\s*,\s*["']page_view["']/.test(analytics), false);
   assert.equal((analytics.match(/gtag\(\s*["']config["']/g) || []).length, 1);
+});
+
+test("tool pages include WebApplication JSON-LD without ratings", () => {
+  assert.equal(PAGES.length, 41);
+  for (const page of PAGES) {
+    const html = read(fileFor(page.path));
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    assert.equal(blocks.length, 1, page.path);
+    const data = JSON.parse(blocks[0][1]);
+    assert.equal(data["@context"], "https://schema.org");
+    assert.equal(data["@type"], "WebApplication");
+    assert.equal(data.name, page.toolName);
+    assert.equal(data.description, page.description);
+    assert.equal(data.url, page.path === "/" ? "https://example.com/" : `https://example.com${page.path}`);
+    assert.equal(data.inLanguage, page.lang);
+    assert.equal(data.applicationCategory, "UtilitiesApplication");
+    assert.equal(data.operatingSystem, "Any");
+    assert.equal(data.browserRequirements, "Requires JavaScript. Runs locally in your browser.");
+    assert.equal(data.isAccessibleForFree, true);
+    assert.deepEqual(data.offers, { "@type": "Offer", price: "0", priceCurrency: "USD" });
+    assert.equal("aggregateRating" in data, false);
+    assert.equal(html.includes("aggregateRating"), false);
+  }
+  for (const pagePath of ["/", "/es/", "/fr/", "/ja/"]) {
+    const html = read(fileFor(pagePath));
+    assert.match(html, /"@type":"WebApplication"/);
+  }
+  for (const file of walk(out).filter((item) => item.endsWith(".html"))) {
+    const html = read(file);
+    assert.equal(html.includes("aggregateRating"), false, file);
+    assert.equal(html.includes("FAQPage"), false, file);
+    assert.equal(/"@type"\s*:\s*"HowTo"/.test(html), false, file);
+  }
+  for (const pagePath of ["/about", "/privacy", "/404.html"]) {
+    assert.equal(read(fileFor(pagePath)).includes("application/ld+json"), false, pagePath);
+  }
+  assert.equal(existsSync(path.join(out, "llms.txt")), false);
 });
 
 test("privacy page explains GA4 privacy settings", () => {
