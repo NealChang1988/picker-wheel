@@ -32,15 +32,54 @@ export const ABOUT_LINE = "This site is for everyday choices and games. It is no
 
 export const GROUP_TOOLS = {
   wheels: ["wheel", "yesno", "numwheel", "food", "td"],
-  pick: ["name", "list", "team", "card"],
-  numbers: ["coin", "dice", "rng", "letter"],
+  pick: ["name", "list", "team", "card", "pair", "seat"],
+  numbers: ["coin", "dice", "rng", "letter", "decision", "date", "state"],
+  play: ["rps", "bracket", "draft"],
 };
 
 export const GROUP_LABELS = {
-  en: { wheels: "Wheels", pick: "Pick & Shuffle", numbers: "Numbers & Chance" },
-  es: { wheels: "Ruletas", pick: "Sortear y mezclar", numbers: "Números y azar" },
-  fr: { wheels: "Roues", pick: "Tirer et mélanger", numbers: "Nombres et hasard" },
-  ja: { wheels: "ルーレット", pick: "抽選・並べ替え", numbers: "数字・コイン・サイコロ" },
+  en: { wheels: "Wheels", pick: "Pick & Shuffle", numbers: "Numbers & Chance", play: "Play & Tournaments" },
+  es: { wheels: "Ruletas", pick: "Sortear y mezclar", numbers: "Números y azar", play: "Juegos y torneos" },
+  fr: { wheels: "Roues", pick: "Tirer et mélanger", numbers: "Nombres et hasard", play: "Jeux et tournois" },
+  ja: { wheels: "ルーレット", pick: "抽選・並べ替え", numbers: "数字・コイン・サイコロ", play: "遊び・大会" },
+};
+
+export const ENGLISH_ONLY = new Set(["rps", "bracket", "decision", "date", "state", "pair", "draft", "seat"]);
+
+export const BACKLINKS = {
+  "/coin-flip/": [["/rock-paper-scissors/", "Rock Paper Scissors"], ["/online-decision-ball/", "Online Yes/No Decision Ball"]],
+  "/dice-roller/": [["/rock-paper-scissors/", "Rock Paper Scissors"]],
+  "/yes-or-no-wheel/": [["/rock-paper-scissors/", "Rock Paper Scissors"], ["/online-decision-ball/", "Online Yes/No Decision Ball"]],
+  "/food-wheel/": [["/online-decision-ball/", "Online Yes/No Decision Ball"]],
+  "/random-number-generator/": [["/random-date-generator/", "Random Date Generator"], ["/random-state-generator/", "Random State Generator"]],
+  "/random-letter-generator/": [["/random-date-generator/", "Random Date Generator"], ["/random-state-generator/", "Random State Generator"]],
+  "/list-randomizer/": [["/random-state-generator/", "Random State Generator"], ["/draft-order-generator/", "Draft Order Generator"]],
+  "/random-name-picker/": [["/random-pair-generator/", "Random Pair Generator"], ["/random-seat-generator/", "Random Seat Generator"]],
+  "/random-team-generator/": [["/bracket-generator/", "Bracket Generator"], ["/random-pair-generator/", "Random Pair Generator"], ["/draft-order-generator/", "Draft Order Generator"], ["/random-seat-generator/", "Random Seat Generator"]],
+  "/number-wheel/": [["/random-seat-generator/", "Random Seat Generator"]],
+};
+
+export const LASTMOD = {
+  "/": "2027-01-02",
+  "/coin-flip/": "2027-01-02",
+  "/dice-roller/": "2027-01-02",
+  "/yes-or-no-wheel/": "2027-01-02",
+  "/food-wheel/": "2027-01-02",
+  "/random-number-generator/": "2027-01-02",
+  "/random-letter-generator/": "2027-01-02",
+  "/list-randomizer/": "2027-01-02",
+  "/random-name-picker/": "2027-01-02",
+  "/random-team-generator/": "2027-01-02",
+  "/number-wheel/": "2027-01-02",
+  "/rock-paper-scissors/": "2027-01-02",
+  "/bracket-generator/": "2027-01-02",
+  "/online-decision-ball/": "2027-01-02",
+  "/random-date-generator/": "2027-01-02",
+  "/random-state-generator/": "2027-01-02",
+  "/random-pair-generator/": "2027-01-02",
+  "/draft-order-generator/": "2027-01-02",
+  "/random-seat-generator/": "2027-01-02",
+  "/privacy": "2027-01-02",
 };
 
 export const FEATURED = {
@@ -64,6 +103,14 @@ export const RELATED = {
   team: ["name", "list", "wheel", "rng"],
   food: ["wheel", "yesno", "coin", "numwheel"],
   td: ["wheel", "yesno", "coin", "name"],
+  rps: ["coin", "dice", "yesno", "bracket"],
+  bracket: ["draft", "pair", "rps", "team"],
+  decision: ["yesno", "coin", "food", "rps"],
+  date: ["state", "rng", "letter", "seat"],
+  state: ["date", "letter", "rng", "list"],
+  pair: ["team", "name", "seat", "draft"],
+  draft: ["list", "bracket", "pair", "team"],
+  seat: ["pair", "team", "numwheel", "name"],
 };
 
 export const RELATED_FALLBACK = ["wheel", "name", "coin", "dice", "rng"];
@@ -71,16 +118,18 @@ export const RELATED_FALLBACK = ["wheel", "name", "coin", "dice", "rng"];
 export const LIST_TOOLS = new Set(["wheel", "name", "list", "team", "food", "td"]);
 export const WHEEL_TOOLS = new Set(["wheel", "yesno", "numwheel", "food", "td"]);
 
-function page(path, lang, tool, title, keyword, description) {
+function page(path, lang, tool, title, keyword, description, extra = {}) {
   return {
     path,
     lang,
     tool,
     title,
-    toolName: title.split(` ${D} `)[0],
+    toolName: extra.h1 || title.split(` ${D} `)[0],
     keyword,
     description,
-    h1: title,
+    h1: extra.h1 || title,
+    englishOnly: Boolean(extra.englishOnly),
+    extension: Boolean(extra.extension),
   };
 }
 
@@ -98,6 +147,14 @@ export const PAGES = [
   page("/random-team-generator/", "en", "team", `Random Team Generator ${D} Split a List into Fair Teams`, "random team generator", "A random team generator that splits a roster into groups differing by at most one person. Copy, print, or download the teams."),
   page("/food-wheel/", "en", "food", `Food Wheel ${D} Spin to Decide What to Eat`, "food wheel", "Spin a food wheel when the group cannot agree on a meal. Dinner, lunch, breakfast, and snack each keep their own list on this device."),
   page("/truth-or-dare-wheel/", "en", "td", `Truth or Dare Wheel ${D} Family-Friendly Questions and Dares`, "truth or dare wheel", "Spin a truth or dare wheel, then read a family-friendly question aloud. Easy and Party decks are original, and nothing here is a stunt for show."),
+  page("/rock-paper-scissors/", "en", "rps", `Rock Paper Scissors ${D} Play Against the Computer`, "rock paper scissors", "Play Rock Paper Scissors against the computer or a second player. Best of 3 is the default, ties do not count, and the last 10 rounds stay on the page.", { h1: "Rock Paper Scissors", englishOnly: true, extension: true }),
+  page("/bracket-generator/", "en", "bracket", `Bracket Generator ${D} Single-Elimination Tournament Brackets`, "bracket generator", "Build a single-elimination bracket from 2 to 64 names. Byes fill a short field, tap the advancing name, then download a PDF or PNG of the chart.", { h1: "Bracket Generator", englishOnly: true, extension: true }),
+  page("/online-decision-ball/", "en", "decision", `Online Yes/No Decision Ball ${D} Get a Random Answer`, "online decision ball", "Reveal a random answer from an original yes, maybe, and no set. The question is optional, Yes / No only is even, and the last 10 answers stay listed.", { h1: "Online Yes/No Decision Ball", englishOnly: true, extension: true }),
+  page("/random-date-generator/", "en", "date", `Random Date Generator ${D} Pick a Date Between Two Dates`, "random date generator", "Pick a random date between two dates, including both ends. Filter weekdays, exclude up to 100 days, and draw up to 30 dates with leap days kept.", { h1: "Random Date Generator", englishOnly: true, extension: true }),
+  page("/random-state-generator/", "en", "state", `Random State Generator ${D} Pick a U.S. State`, "random state generator", "Pick a random U.S. state from the 50 states. Filter by Census region, add Washington, D.C. if you want, and draw again without repeats in the round.", { h1: "Random State Generator", englishOnly: true, extension: true }),
+  page("/random-pair-generator/", "en", "pair", `Random Pair Generator ${D} Pair Names for a Group Activity`, "random pair generator", "Pair names for a group activity. An odd list makes one trio by default, you can lock up to 10 pairs, and duplicate names stay as separate people.", { h1: "Random Pair Generator", englishOnly: true, extension: true }),
+  page("/draft-order-generator/", "en", "draft", `Draft Order Generator ${D} Set a Random Draft Order`, "draft order generator", "Set a random draft order for 2 to 40 people. Snake reverse is the default, linear order is optional, and locked slots stay put when the rest shuffle.", { h1: "Draft Order Generator", englishOnly: true, extension: true }),
+  page("/random-seat-generator/", "en", "seat", `Random Seat Generator ${D} Assign People to Numbered Seats`, "random seat generator", "Assign people to numbered seats. Pin a person, disable a chair, switch to rows of 4, and leave unused seats labeled Open on the printed chart.", { h1: "Random Seat Generator", englishOnly: true, extension: true }),
   page("/es/", "es", "wheel", `Ruleta aleatoria ${D} gira la ruleta con tus opciones`, "ruleta aleatoria", "Gira una ruleta aleatoria con tus nombres u opciones. Los pesos, la lista guardada y el enlace para compartir se quedan en este navegador."),
   page("/es/sortear-nombres/", "es", "name", `Sortear nombres ${D} elige uno o varios al azar`, "sortear nombres", "Sirve para sortear nombres en clase o en una reunión. Pega una lista larga, elige cuántos nombres quieres y copia o imprime el resultado."),
   page("/es/cara-o-cruz/", "es", "coin", `Cara o cruz ${D} lanza una moneda al azar`, "cara o cruz", "Lanza cara o cruz para decidir un turno, o lanza varias monedas y mira el recuento. La ficha es un círculo liso con el nombre del lado."),
@@ -188,6 +245,9 @@ export function translationSet(tool) {
 
 export function relatedTools(lang, tool) {
   const have = new Set(pagesForLang(lang).map((item) => item.tool));
+  if (lang !== "en") {
+    for (const key of ENGLISH_ONLY) have.add(key);
+  }
   const picked = [];
   for (const key of RELATED[tool] || []) {
     if (key !== tool && have.has(key) && !picked.includes(key)) picked.push(key);
@@ -196,13 +256,18 @@ export function relatedTools(lang, tool) {
     if (picked.length >= 3) break;
     if (key !== tool && have.has(key) && !picked.includes(key)) picked.push(key);
   }
-  return picked.slice(0, 5).map((key) => pageByTool(lang, key));
+  return picked.slice(0, 5).map((key) => pageByTool(lang, key) || pageByTool("en", key)).filter(Boolean);
 }
 
 export function navGroups(lang) {
   const have = new Set(pagesForLang(lang).map((item) => item.tool));
-  return ["wheels", "pick", "numbers"].map((id) => {
-    const tools = GROUP_TOOLS[id].filter((key) => have.has(key)).map((key) => pageByTool(lang, key));
+  return ["wheels", "pick", "numbers", "play"].map((id) => {
+    const tools = GROUP_TOOLS[id].filter((key) => have.has(key) || (lang !== "en" && ENGLISH_ONLY.has(key))).map((key) => {
+      const local = pageByTool(lang, key);
+      if (local) return local;
+      const english = pageByTool("en", key);
+      return english ? { ...english, toolName: `${english.toolName} (English)` } : null;
+    }).filter(Boolean);
     return { id, label: GROUP_LABELS[lang][id], tools, plain: tools.length === 1 };
   }).filter((group) => group.tools.length > 0);
 }

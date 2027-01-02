@@ -41,6 +41,7 @@
     send_page_view: true,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
+    npa: 1,
   });
 
   var script = document.createElement("script");

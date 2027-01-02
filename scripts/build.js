@@ -1,7 +1,9 @@
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABOUT_LINE, COIN_NOTE, DISCLAIMER, FEATURED, INFO_PAGES, NOT_FOUND, PAGES, RNG_SENTENCE, SITE_NAME, TD_NOTE, absoluteUrl, contentPages, featuredPages, moreToolGroups, navGroups, ogImagePath, pageByTool, relatedTools, translationSet } from "../src/site.config.js";
+import { ABOUT_LINE, BACKLINKS, COIN_NOTE, DISCLAIMER, FEATURED, INFO_PAGES, LASTMOD, NOT_FOUND, PAGES, RNG_SENTENCE, SITE_NAME, TD_NOTE, absoluteUrl, contentPages, featuredPages, moreToolGroups, navGroups, ogImagePath, pageByTool, relatedTools, translationSet } from "../src/site.config.js";
+import { round46ArticleHtml } from "../src/ui/round46-html.js";
+import { round46Copy } from "../src/data/round46.js";
 import { getCopy } from "../src/data/copy.js";
 import { labels } from "../src/data/labels.js";
 import { message } from "../src/core/messages.js";
@@ -74,11 +76,18 @@ function navHtml(page) {
     const label = group.plain ? "" : `<p class="group-label">${esc(group.label)}</p>`;
     return `${label}${links}`;
   }).join("");
-  const langs = (page.tool ? translationSet(page.tool) : [{ lang: "en", path: page.path }]).map((item) => {
-    const code = item.lang === "ja" ? "日本語" : item.lang.toUpperCase();
-    const current = item.lang === page.lang ? ` aria-current="true"` : "";
-    return `<a href="${esc(item.path)}" hreflang="${esc(item.lang)}"${current}>${esc(code)}</a>`;
-  }).join("");
+  const langs = page.englishOnly
+    ? [
+      `<a href="/" hreflang="en" aria-current="true" aria-label="English homepage">EN home</a>`,
+      `<a href="/es/" hreflang="es" aria-label="Spanish homepage">ES home</a>`,
+      `<a href="/fr/" hreflang="fr" aria-label="French homepage">FR home</a>`,
+      `<a href="/ja/" hreflang="ja" aria-label="Japanese homepage">JA home</a>`,
+    ].join("")
+    : (page.tool ? translationSet(page.tool) : [{ lang: "en", path: page.path }]).map((item) => {
+      const code = item.lang === "ja" ? "日本語" : item.lang.toUpperCase();
+      const current = item.lang === page.lang ? ` aria-current="true"` : "";
+      return `<a href="${esc(item.path)}" hreflang="${esc(item.lang)}"${current}>${esc(code)}</a>`;
+    }).join("");
   const home = pageByTool(page.lang, "wheel")?.path || "/";
   return `<header class="site-header">
     <a class="brand" href="${esc(home)}">${esc(SITE_NAME)}</a>
@@ -105,7 +114,22 @@ function footerHtml(lang) {
 
 function toolJsonLd(page, siteUrl) {
   if (!page.tool) return "";
-  const data = {
+  const data = page.extension ? {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: page.toolName,
+    description: page.description,
+    url: absoluteUrl(siteUrl, page.path),
+    inLanguage: "en",
+    applicationCategory: ["rps", "bracket", "draft"].includes(page.tool) ? "GameApplication" : "UtilitiesApplication",
+    operatingSystem: "Any (web browser)",
+    isAccessibleForFree: true,
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+    },
+  } : {
     "@context": "https://schema.org",
     "@type": "WebApplication",
     name: page.toolName,
@@ -122,13 +146,23 @@ function toolJsonLd(page, siteUrl) {
       priceCurrency: "USD",
     },
   };
-  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+  const crumbs = page.extension ? {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: absoluteUrl(siteUrl, "/") },
+      { "@type": "ListItem", position: 2, name: page.toolName, item: absoluteUrl(siteUrl, page.path) },
+    ],
+  } : null;
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>${crumbs ? `<script type="application/ld+json">${JSON.stringify(crumbs).replace(/</g, "\\u003c")}</script>` : ""}`;
 }
 
 function headHtml(page, siteUrl, noindex) {
   const url = absoluteUrl(siteUrl, page.path === "/404.html" ? "/404.html" : page.path);
   const image = absoluteUrl(siteUrl, ogImagePath(page.tool));
-  const alternates = page.tool ? translationSet(page.tool).map((item) => `<link rel="alternate" hreflang="${esc(item.lang)}" href="${esc(absoluteUrl(siteUrl, item.path))}">`).join("") + `<link rel="alternate" hreflang="x-default" href="${esc(absoluteUrl(siteUrl, translationSet(page.tool)[0].path))}">` : "";
+  const alternates = page.englishOnly
+    ? `<link rel="alternate" hreflang="en" href="${esc(absoluteUrl(siteUrl, page.path))}"><link rel="alternate" hreflang="x-default" href="${esc(absoluteUrl(siteUrl, page.path))}">`
+    : page.tool ? translationSet(page.tool).map((item) => `<link rel="alternate" hreflang="${esc(item.lang)}" href="${esc(absoluteUrl(siteUrl, item.path))}">`).join("") + `<link rel="alternate" hreflang="x-default" href="${esc(absoluteUrl(siteUrl, translationSet(page.tool)[0].path))}">` : "";
   return `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(page.title)}</title>
@@ -151,7 +185,26 @@ ${toolJsonLd(page, siteUrl)}
 ${alternates}`;
 }
 
+function backlinkHtml(page) {
+  const links = BACKLINKS[page.path];
+  if (!links) return "";
+  const bits = links.map(([href, name]) => `<a href="${esc(href)}">${esc(name)} (English)</a>`).join(", ");
+  return `<p class="backlink-note">Also useful in English: ${bits}.</p>`;
+}
+
 function toolMain(page) {
+  if (page.extension) {
+    const copy = round46Copy(page.tool);
+    const related = relatedTools(page.lang, page.tool);
+    const relatedLinks = related.map((item) => `<a href="${esc(item.path)}">${esc(item.toolName)}</a>`).join("");
+    return `<main class="extension-page">
+    <h1>${esc(page.h1)}</h1>
+    <p class="intro">${esc(copy.intro)}</p>
+    <div id="tool" class="tool-slot">${round46ArticleHtml(page.tool, relatedLinks)}</div>
+    <p class="disclaimer">${esc(DISCLAIMER.en)}</p>
+    <p class="secure">${esc(RNG_SENTENCE.en)}</p>
+  </main>`;
+  }
   const copy = getCopy(page.lang, page.tool);
   const L = labels(page.lang);
   const home = page.tool === "wheel";
@@ -172,6 +225,7 @@ function toolMain(page) {
       <p class="limits">${esc(copy.limit)}</p>
       ${extra}
       ${hint}
+      ${backlinkHtml(page)}
     </div>
     <section class="how"><h2>${esc(L.how)}</h2><div class="how-grid">${copy.how.map((sentence, index) => `<div class="how-cell">${howIcon(index)}<p>${esc(sentence)}</p></div>`).join("")}</div></section>
     <section class="example"><h2>${esc(L.before)} / ${esc(L.after)}</h2><div class="example-grid"><div class="example-card"><h3>${esc(L.before)}</h3><pre>${esc(copy.example.before)}</pre></div><div class="example-card"><h3>${esc(L.after)}</h3><pre>${esc(copy.example.after)}</pre></div></div></section>
@@ -197,6 +251,7 @@ function infoMain(page) {
       <p>This site uses privacy-focused Google Analytics 4 for aggregate traffic counts. Ad personalization is disabled. Analytics does not collect query parameters or the lists and items you type. All tool data stays in the browser.</p>
       <p>Google Analytics may set cookies used only for those aggregate counts.</p>
       <p>The site may show third-party ads (for example Google AdSense) in the future, which would use cookies, and this page will be updated before that happens.</p>
+      <p>The newer English game and generator pages also save lists and settings in this browser under the same local storage keys. Nothing typed on those pages is uploaded.</p>
       <p>You can contact the project by email.</p>
     </main>`;
   }
@@ -213,7 +268,7 @@ ${headHtml(page, siteUrl, noindex)}
 </head>
 <body data-lang="${esc(page.lang)}" data-path="${esc(page.path)}"${page.tool ? ` data-tool="${esc(page.tool)}"` : ""}>
 ${navHtml(page)}
-<div id="live" aria-live="polite"></div>
+<div id="live" class="visually-hidden" aria-live="polite"></div>
 ${body}
 ${footerHtml(page.lang)}
 <script type="module" src="/src/ui/boot.js"></script>
@@ -235,8 +290,11 @@ function writePage(outDir, page, html) {
 function sitemap(siteUrl) {
   const urls = contentPages().map((page) => {
     const loc = absoluteUrl(siteUrl, page.path);
-    const links = page.tool ? translationSet(page.tool).map((item) => `    <xhtml:link rel="alternate" hreflang="${item.lang}" href="${absoluteUrl(siteUrl, item.path)}"/>`).join("\n") + `\n    <xhtml:link rel="alternate" hreflang="x-default" href="${absoluteUrl(siteUrl, translationSet(page.tool)[0].path)}"/>` : "";
-    return `  <url>\n    <loc>${loc}</loc>\n${links}\n  </url>`;
+    const lastmod = LASTMOD[page.path] ? `\n    <lastmod>${LASTMOD[page.path]}</lastmod>` : "";
+    const links = page.englishOnly
+      ? `    <xhtml:link rel="alternate" hreflang="en" href="${loc}"/>\n    <xhtml:link rel="alternate" hreflang="x-default" href="${loc}"/>`
+      : page.tool ? translationSet(page.tool).map((item) => `    <xhtml:link rel="alternate" hreflang="${item.lang}" href="${absoluteUrl(siteUrl, item.path)}"/>`).join("\n") + `\n    <xhtml:link rel="alternate" hreflang="x-default" href="${absoluteUrl(siteUrl, translationSet(page.tool)[0].path)}"/>` : "";
+    return `  <url>\n    <loc>${loc}</loc>${lastmod}\n${links}\n  </url>`;
   }).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}\n</urlset>\n`;
 }
@@ -278,12 +336,12 @@ export function buildSite({ outDir, siteUrl, noindex }) {
   }, null, 2));
   const robots = noindex
     ? "User-agent: *\nDisallow: /\n"
-    : `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`;
+    : `User-agent: *\nAllow: /\n\nUser-agent: Googlebot\nAllow: /\n\nUser-agent: Bingbot\nAllow: /\n\nUser-agent: OAI-SearchBot\nAllow: /\n\nUser-agent: ChatGPT-User\nAllow: /\n\nUser-agent: PerplexityBot\nAllow: /\n\nUser-agent: Claude-SearchBot\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`;
   writeFileSync(path.join(outDir, "robots.txt"), robots);
   writeFileSync(path.join(outDir, "sitemap.xml"), sitemap(origin));
   const headers = [
     "/*",
-    "  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://*.google-analytics.com; font-src 'self'; connect-src https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; form-action 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'",
+    "  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://*.google-analytics.com https://www.google.com https://www.googletagmanager.com; font-src 'self'; connect-src https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com; form-action 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'",
     "  X-Content-Type-Options: nosniff",
     "  Referrer-Policy: strict-origin",
     noindex ? "  X-Robots-Tag: noindex" : "",

@@ -81,7 +81,8 @@ textarea { min-height: 140px; resize: vertical; }
   display: inline-flex;
   align-items: center;
 }
-.desktop-nav { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; min-width: 0; }
+.desktop-nav { display: flex; align-items: center; flex-wrap: nowrap; gap: 2px; min-width: 0; }
+.site-header .nav-group-btn { padding: 8px 8px; }
 .site-header .brand,
 .site-header .nav-group-btn,
 .site-header .nav-direct,
@@ -189,6 +190,60 @@ caption { text-align: left; font-weight: 700; padding: 8px 0; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; vertical-align: top; }
 .is-zero, .is-picked { color: var(--muted); }
 .cards, .dice-row, .coin-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.qa, .party, .read-result, .rules, .mistakes, .faq-open { margin: 16px 0; }
+.qa { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 8px 0; }
+.check { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.state-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 4px; max-height: 240px; overflow: auto; }
+.decision-disc {
+  width: min(100%, 280px);
+  height: 220px;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: #0f5c59;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.decision-window {
+  width: 120px;
+  height: 120px;
+  background: #f6f4ef;
+  color: #1c2430;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.rps-throws button { min-width: 96px; min-height: 56px; font-size: 1.1rem; }
+button.is-active, button[aria-pressed="true"] { background: #0f5c59; color: #fff; }
+.compact-result, .extension-page .result-value { font-size: 1.35rem; }
+.seat-rows { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.seat-rows div { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
+.storage-inline { margin: 0; }
+.extension-page input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  flex: none;
+}
+.extension-page .field.inline,
+.extension-page .check {
+  min-height: 44px;
+  align-items: center;
+}
+.extension-page #result-panel { scroll-margin-top: 72px; }
+.extension-page .lang-switch,
+.extension-page .lang-switch a { white-space: nowrap; }
+@media (min-width: 900px) {
+  .extension-page #result-panel {
+    position: sticky;
+    top: 16px;
+  }
+}
+.backlink-note a { color: var(--primary); }
 .team-block, .panel, .how-cell, .example-card, details {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -214,8 +269,15 @@ footer { padding: 8px 16px 28px; max-width: 1120px; margin: 0 auto; display: fle
   .site-header { flex-wrap: wrap; padding: 0 12px; }
   .desktop-nav { display: none; }
   .menu-toggle { display: inline-flex; margin-left: auto; }
-  .lang-switch { flex: 1 0 100%; margin-left: 0; }
+  .lang-switch { flex: 1 0 100%; margin-left: 0; flex-wrap: wrap; }
+  .lang-switch a { padding: 0 6px; }
+  .extension-page .lang-switch { flex-wrap: nowrap; gap: 0; }
+  .extension-page .lang-switch a { padding: 0 4px; }
   .wheel-svg, .wheel-wrap { width: min(100%, 220px); }
+  .extension-page textarea { min-height: 72px; }
+  .extension-page .decision-disc { width: min(100%, 200px); height: 160px; }
+  .extension-page .state-grid { max-height: 112px; }
+  .extension-page .intro { margin-bottom: 4px; }
   .tool-grid, .wheel-col, .entries-col { gap: 8px; }
   .result-col { gap: 4px; }
   .result-col h2, .result-col .note { margin: 0; }
@@ -224,7 +286,11 @@ footer { padding: 8px 16px 28px; max-width: 1120px; margin: 0 auto; display: fle
   .intro { margin-bottom: 8px; }
   .home-and-tool, main > .tool-slot { order: 1; }
   .preamble { order: 2; }
-  .how, .example, .faq, .disclaimer, .related { order: 3; }
+  .how, .example, .faq, .disclaimer, .related, .party, .read-result, .rules, .mistakes, .faq-open { order: 3; }
+  .extension-page > h1, .extension-page > .intro { order: 0; }
+  .extension-page > .tool-slot { order: 1; }
+  .extension-page > .disclaimer, .extension-page > .secure { order: 4; }
+  .extension-page .lang-switch a { font-size: 16px; }
   .tool-grid.side { display: flex; }
   .tool-grid.side .wheel-col { order: 1; }
   .tool-grid.side .entries-col { order: 2; }

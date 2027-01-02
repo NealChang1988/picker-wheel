@@ -77,6 +77,14 @@ const OG = {
   team: "groups",
   food: "plate",
   td: "half",
+  rps: "hands",
+  bracket: "bracket",
+  decision: "disc-square",
+  date: "grid",
+  state: "groups",
+  pair: "dots",
+  draft: "lines",
+  seat: "grid",
   default: "slices",
 };
 
@@ -103,6 +111,19 @@ export function paintOg(tool) {
     }
     if (kind === "square") {
       return x > 460 && x < 740 && y > 175 && y < 455 ? [15, 92, 89] : base;
+    }
+    if (kind === "hands") {
+      if (insideCircle(x, y, 280, 315, 90) || insideCircle(x, y, 600, 315, 90) || insideCircle(x, y, 920, 315, 90)) return [15, 92, 89];
+      return base;
+    }
+    if (kind === "bracket") {
+      if ((x > 80 && x < 280 && y > 80 && y < 140) || (x > 80 && x < 280 && y > 490 && y < 550) || (x > 360 && x < 560 && y > 280 && y < 350) || (x > 700 && x < 980 && y > 280 && y < 350)) return [15, 92, 89];
+      return base;
+    }
+    if (kind === "disc-square") {
+      if (!insideCircle(x, y, 600, 315, 210)) return base;
+      if (x > 520 && x < 680 && y > 235 && y < 395) return [246, 244, 239];
+      return [15, 92, 89];
     }
     if (kind === "half") {
       if (!insideCircle(x, y, 600, 315, 210)) return base;
