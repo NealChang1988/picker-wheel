@@ -6,7 +6,7 @@ import { DEFAULT_END, DEFAULT_START, WEEKDAY_INDEXES, WEEKEND_INDEXES, candidate
 import { CENSUS_REGIONS, EXAMPLE_STATES, US_STATES, drawStates, statePool } from "../core/states.js";
 import { EXAMPLE_PAIR_NAMES, generatePairs, pairLines, parseLocks, parsePairNames } from "../core/pairs.js";
 import { EXAMPLE_DRAFT, draftLines, drawDraftOrder, exampleSnakeDraft, parseDraftNames } from "../core/draft.js";
-import { EXAMPLE_SEAT_NAMES, assignSeats, parseSeatNames, seatLines } from "../core/seats.js";
+import { EXAMPLE_SEAT_NAMES, assignSeats, parseDisabledSeats, parseSeatNames, seatLines } from "../core/seats.js";
 import { buildPdf } from "../core/pdf.js";
 import { readStorage, writeStorage, clearStorage, copyText, downloadBlob, bareUrl, live } from "./dom.js";
 import { track } from "./track.js";
@@ -777,8 +777,12 @@ function mountSeat(ctx) {
       return;
     }
     const pins = parseLockLines($("seat-pins").value);
-    const disabled = $("seat-disabled").value.split(",").map((item) => item.trim()).filter(Boolean).map(Number);
-    const result = assignSeats(parsed.names, { seatCount: Number($("seat-count").value), start: Number($("seat-start").value), pins, disabled, rng });
+    const disabled = parseDisabledSeats($("seat-disabled").value);
+    if (disabled.error) {
+      invalidateResult(disabled.error);
+      return;
+    }
+    const result = assignSeats(parsed.names, { seatCount: Number($("seat-count").value), start: Number($("seat-start").value), pins, disabled: disabled.seats, rng });
     if (result.error) {
       invalidateResult(result.error);
       return;

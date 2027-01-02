@@ -8,13 +8,29 @@ export function seatNumbers(count, start = 1) {
   return Array.from({ length: count }, (_, index) => start + index);
 }
 
+export function parseDisabledSeats(value) {
+  const tokens = Array.isArray(value)
+    ? value.map((item) => String(item).trim()).filter(Boolean)
+    : String(value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+  const seats = [];
+  for (const token of tokens) {
+    if (!/^[1-9]\d*$/.test(token)) {
+      return { error: `"${token}" is not a valid seat number. Enter whole numbers separated by commas, such as 3, 7.` };
+    }
+    seats.push(Number(token));
+  }
+  return { seats };
+}
+
 export function assignSeats(names, { seatCount, start = 1, pins = {}, disabled = [], rng }) {
   const count = Number(seatCount);
   const first = Number(start);
   if (!Number.isInteger(count) || count < 1 || count > 120) return { error: "Seat count must be from 1 to 120." };
   if (!Number.isInteger(first) || first < 1) return { error: "Starting seat number must be 1 or higher." };
   const seats = seatNumbers(count, first);
-  const disabledSet = new Set(disabled.map(Number));
+  const parsedDisabled = parseDisabledSeats(disabled);
+  if (parsedDisabled.error) return { error: parsedDisabled.error };
+  const disabledSet = new Set(parsedDisabled.seats);
   for (const seat of disabledSet) {
     if (!seats.includes(seat)) return { error: `Seat ${seat} is outside the numbered range.` };
   }

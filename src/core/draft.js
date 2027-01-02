@@ -9,7 +9,10 @@ export function parseLocks(lockMap, names, slotCount) {
   const errors = [];
   const locks = {};
   for (const [name, slotRaw] of Object.entries(lockMap || {})) {
-    if (!names.includes(name)) continue;
+    if (!names.includes(name)) {
+      errors.push(`"${name}" is not in the participant list. Check spelling or add them to the list.`);
+      continue;
+    }
     if (slotRaw === "" || slotRaw == null) continue;
     const slot = Number(slotRaw);
     if (!Number.isInteger(slot) || slot < 1 || slot > slotCount) {
