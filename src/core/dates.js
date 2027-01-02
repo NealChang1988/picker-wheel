@@ -36,7 +36,8 @@ export function candidateDates({ start, end, weekdays, excluded = [] }) {
   if (!from) return { error: "Enter the start date as MM/DD/YYYY." };
   if (!to) return { error: "Enter the end date as MM/DD/YYYY." };
   if (to.stamp < from.stamp) return { error: "The end date is before the start date. Move the end date later." };
-  const allowed = new Set((weekdays && weekdays.length ? weekdays : [0, 1, 2, 3, 4, 5, 6]).map(Number));
+  if (!weekdays || weekdays.length === 0) return { error: "Select at least one weekday to draw dates." };
+  const allowed = new Set(weekdays.map(Number));
   const blocked = new Set();
   for (const item of excluded) {
     const parsed = typeof item === "number" ? { stamp: item } : parseUsDate(item);

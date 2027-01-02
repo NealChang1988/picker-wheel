@@ -18,11 +18,12 @@ function fillRect(pixels, width, height, x0, y0, x1, y1, color) {
 
 export function bracketPng(bracket) {
   const width = 1200;
-  const height = 630;
+  const rounds = bracket?.rounds?.length || 1;
+  const maxMatches = Math.max(1, ...(bracket?.rounds || []).map((round) => round.length));
+  const height = Math.max(630, 80 + maxMatches * 36 + rounds * 8);
   const pixels = Buffer.alloc(width * height * 3);
   fillRect(pixels, width, height, 0, 0, width, height, [246, 244, 239]);
   fillRect(pixels, width, height, 0, 0, 18, height, [15, 92, 89]);
-  const rounds = bracket.rounds.length;
   for (let r = 0; r < rounds; r += 1) {
     const matches = bracket.rounds[r];
     const colW = 220;

@@ -170,17 +170,17 @@ function downloadPdf(lines, name) {
 function downloadPngFromLines(lines, name) {
   const canvas = document.createElement("canvas");
   canvas.width = 1200;
-  canvas.height = 630;
+  canvas.height = Math.max(630, 120 + lines.length * 28);
   const pen = canvas.getContext("2d");
   pen.fillStyle = "#f6f4ef";
-  pen.fillRect(0, 0, 1200, 630);
+  pen.fillRect(0, 0, canvas.width, canvas.height);
   pen.fillStyle = "#0f5c59";
-  pen.fillRect(0, 0, 18, 630);
+  pen.fillRect(0, 0, 18, canvas.height);
   pen.fillStyle = "#1c2430";
   pen.font = "700 32px sans-serif";
   pen.fillText(name, 48, 56);
   pen.font = "22px sans-serif";
-  lines.slice(0, 18).forEach((line, index) => pen.fillText(String(line).slice(0, 70), 48, 110 + index * 28));
+  lines.forEach((line, index) => pen.fillText(String(line).slice(0, 90), 48, 110 + index * 28));
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
 }
 
@@ -190,6 +190,7 @@ function mountRps(ctx) {
   let match = exampleBestOfThree();
   const saved = readStorage(ctx.path);
   if (saved?.length) $("match-length").value = saved.length;
+  if (saved?.mode === "local" || saved?.mode === "cpu") mode = saved.mode;
 
   function paint() {
     setError("");
@@ -240,9 +241,12 @@ function mountRps(ctx) {
     $(`btn-${choice.toLowerCase()}`).addEventListener("click", () => throwChoice(choice));
   });
   $("btn-new-match").addEventListener("click", fresh);
-  $("mode-cpu").addEventListener("click", () => { mode = "cpu"; fresh(); });
-  $("mode-local").addEventListener("click", () => { mode = "local"; fresh(); });
-  $("match-length").addEventListener("change", fresh);
+  $("mode-cpu").addEventListener("click", () => { mode = "cpu"; persist(ctx.path, { length: $("match-length").value, mode }); fresh(); });
+  $("mode-local").addEventListener("click", () => { mode = "local"; persist(ctx.path, { length: $("match-length").value, mode }); fresh(); });
+  $("match-length").addEventListener("change", () => {
+    persist(ctx.path, { length: $("match-length").value, mode });
+    fresh();
+  });
   bindCommon(ctx, {
     loadExample: () => { match = exampleBestOfThree(); mode = "cpu"; $("match-length").value = "Best of 3"; paint(); },
     clearAll: fresh,
@@ -285,7 +289,7 @@ function mountBracket(ctx) {
     } else {
       invalidateResult(bracket.error);
     }
-    persist(ctx.path, { text: $("entries").value, seeding: $("seeding").value, third: $("third-place").checked });
+    persist(ctx.path, { text: $("entries").value, seeding: $("seeding").value, third: $("third-place").checked, bracket: bracket.error ? null : bracket });
   }
 
   $("btn-generate-bracket").addEventListener("click", generate);
@@ -336,6 +340,14 @@ function mountBracket(ctx) {
     },
   });
   bindShare(ctx, () => (bracket && !bracket.error ? bracketLines(bracket) : []));
+  const savedBracket = readStorage(ctx.path);
+  if (savedBracket?.text) {
+    $("entries").value = savedBracket.text;
+    if (savedBracket.seeding) $("seeding").value = savedBracket.seeding;
+    $("third-place").checked = Boolean(savedBracket.third);
+    if (savedBracket.bracket && !savedBracket.bracket.error) bracket = savedBracket.bracket;
+    else bracket = buildBracket($("entries").value, { seeding: $("seeding").value, thirdPlace: $("third-place").checked, rng });
+  }
   paint();
 }
 
@@ -348,7 +360,7 @@ function mountDecision(ctx) {
   }
   $("answer-mode").addEventListener("change", () => {
     $("custom-wrap").hidden = $("answer-mode").value !== "custom";
-    persist(ctx.path, { mode: $("answer-mode").value, custom: $("custom-answers").value });
+    persist(ctx.path, { mode: $("answer-mode").value, custom: $("custom-answers").value, question: $("question").value, history, result: $("result-value").textContent });
   });
   $("btn-reveal").addEventListener("click", () => {
     if (!questionOk($("question").value)) {
@@ -402,6 +414,19 @@ function mountDecision(ctx) {
     },
   });
   bindShare(ctx, () => [resultText()]);
+  const savedDecision = readStorage(ctx.path);
+  if (savedDecision?.mode) {
+    $("answer-mode").value = savedDecision.mode;
+    $("custom-wrap").hidden = savedDecision.mode !== "custom";
+    if (savedDecision.custom != null) $("custom-answers").value = savedDecision.custom;
+    if (savedDecision.question != null) $("question").value = savedDecision.question;
+    if (Array.isArray(savedDecision.history)) history = savedDecision.history;
+    if (savedDecision.result) {
+      $("result-value").textContent = savedDecision.result;
+      $("decision-window").textContent = savedDecision.result;
+    }
+    paintHistory();
+  }
 }
 
 function mountDate(ctx) {
@@ -413,6 +438,10 @@ function mountDate(ctx) {
     return $("excluded-dates").value.split(/\n/).map((line) => line.trim()).filter(Boolean);
   }
   function draw() {
+    if (selectedDays().length === 0) {
+      invalidateResult("Select at least one weekday to draw dates.");
+      return;
+    }
     const pool = candidateDates({ start: $("start-date").value, end: $("end-date").value, weekdays: selectedDays(), excluded: excluded() });
     if (pool.error) {
       invalidateResult(pool.error);
@@ -431,7 +460,17 @@ function mountDate(ctx) {
     $("result-value").textContent = drawn.labels.join("\n");
     $("result-status").textContent = `${pool.dates.length} candidate dates`;
     track("generate_random_result", ctx.path);
-    persist(ctx.path, { start: $("start-date").value, end: $("end-date").value, count: $("date-count").value });
+    persist(ctx.path, {
+      start: $("start-date").value,
+      end: $("end-date").value,
+      count: $("date-count").value,
+      weekdays: selectedDays(),
+      excluded: $("excluded-dates").value,
+      allowDupes: $("allow-dupes").checked,
+      sort: $("sort-dates").checked,
+      result: $("result-value").textContent,
+      status: $("result-status").textContent,
+    });
     markResultReady();
   }
   $("btn-draw-dates").addEventListener("click", draw);
@@ -466,6 +505,20 @@ function mountDate(ctx) {
     },
   });
   bindShare(ctx, () => resultText().split("\n"));
+  const savedDate = readStorage(ctx.path);
+  if (savedDate?.start) {
+    $("start-date").value = savedDate.start;
+    $("end-date").value = savedDate.end || $("end-date").value;
+    $("date-count").value = savedDate.count || $("date-count").value;
+    if (savedDate.excluded != null) $("excluded-dates").value = savedDate.excluded;
+    if (typeof savedDate.allowDupes === "boolean") $("allow-dupes").checked = savedDate.allowDupes;
+    if (typeof savedDate.sort === "boolean") $("sort-dates").checked = savedDate.sort;
+    if (Array.isArray(savedDate.weekdays)) {
+      document.querySelectorAll(".weekday").forEach((box) => { box.checked = savedDate.weekdays.includes(Number(box.dataset.day)); });
+    }
+    if (savedDate.result) $("result-value").textContent = savedDate.result;
+    if (savedDate.status) $("result-status").textContent = savedDate.status;
+  }
 }
 
 function mountState(ctx) {
@@ -499,6 +552,16 @@ function mountState(ctx) {
     show(drawn.picked);
     $("result-status").textContent = `${current.length} states in the pool. ${$("include-dc").checked ? "Washington, D.C. is on." : "Washington, D.C. is off."} ${remaining.length} left in this round.`;
     track(again ? "redraw_result" : "generate_random_result", ctx.path);
+    persist(ctx.path, {
+      includeDc: $("include-dc").checked,
+      count: $("state-count").value,
+      repeats: $("allow-state-repeats").checked,
+      regions: regions(),
+      excluded: excluded(),
+      result: $("result-value").textContent,
+      status: $("result-status").textContent,
+      remaining,
+    });
     markResultReady();
     if (drawn.exhausted) setError("This round is empty. Start a new round to refill the pool.");
   }
@@ -535,6 +598,21 @@ function mountState(ctx) {
     },
   });
   bindShare(ctx, () => resultText().split("\n"));
+  const savedState = readStorage(ctx.path);
+  if (savedState) {
+    if (typeof savedState.includeDc === "boolean") $("include-dc").checked = savedState.includeDc;
+    if (savedState.count != null) $("state-count").value = savedState.count;
+    if (typeof savedState.repeats === "boolean") $("allow-state-repeats").checked = savedState.repeats;
+    if (Array.isArray(savedState.regions)) {
+      document.querySelectorAll(".region-box").forEach((box) => { box.checked = savedState.regions.includes(box.dataset.region); });
+    }
+    if (Array.isArray(savedState.excluded)) {
+      document.querySelectorAll(".state-box").forEach((box) => { box.checked = !savedState.excluded.includes(box.dataset.abbr); });
+    }
+    if (savedState.result) $("result-value").textContent = savedState.result;
+    if (savedState.status) $("result-status").textContent = savedState.status;
+    if (Array.isArray(savedState.remaining)) remaining = savedState.remaining;
+  }
 }
 
 function parseLockLines(text) {
@@ -566,7 +644,13 @@ function mountPair(ctx) {
     const trios = groups.filter((group) => group.kind === "trio").length;
     $("result-status").textContent = `${pairs} pairs + ${trios} trio, ${parsed.names.length} people.`;
     track("generate_random_result", ctx.path);
-    persist(ctx.path, { text: $("entries").value, odd: $("odd-mode").value, locks: $("lock-pairs").value });
+    persist(ctx.path, {
+      text: $("entries").value,
+      odd: $("odd-mode").value,
+      locks: $("lock-pairs").value,
+      result: $("result-value").textContent,
+      status: $("result-status").textContent,
+    });
     markResultReady();
   }
   $("btn-generate-pairs").addEventListener("click", run);
@@ -584,6 +668,14 @@ function mountPair(ctx) {
     },
   });
   bindShare(ctx, () => resultText().split("\n"));
+  const savedPair = readStorage(ctx.path);
+  if (savedPair?.text) {
+    $("entries").value = savedPair.text;
+    if (savedPair.odd) $("odd-mode").value = savedPair.odd;
+    if (savedPair.locks != null) $("lock-pairs").value = savedPair.locks;
+    if (savedPair.result) $("result-value").textContent = savedPair.result;
+    if (savedPair.status) $("result-status").textContent = savedPair.status;
+  }
 }
 
 function mountDraft(ctx) {
@@ -612,7 +704,16 @@ function mountDraft(ctx) {
       table.querySelector("tbody").innerHTML = result.table.map((round) => `<tr><th scope="row">${round.round}</th><td>${round.picks.map((item) => `${item.pick}. ${item.name}`).join(", ")}</td></tr>`).join("");
     }
     track("generate_random_result", ctx.path);
-    persist(ctx.path, { text: $("entries").value, rounds: $("draft-rounds").value, style: $("draft-style").value });
+    persist(ctx.path, {
+      text: $("entries").value,
+      rounds: $("draft-rounds").value,
+      style: $("draft-style").value,
+      locks: $("draft-locks").value,
+      result: $("result-value").textContent,
+      status: $("result-status").textContent,
+      table: result.table,
+      caption: `${result.style === "linear" ? "Linear" : "Snake"} draft, ${result.rounds} rounds`,
+    });
     markResultReady();
   }
   $("btn-draw-order").addEventListener("click", () => run(true));
@@ -650,6 +751,21 @@ function mountDraft(ctx) {
     },
   });
   bindShare(ctx, () => resultText().split("\n"));
+  const savedDraft = readStorage(ctx.path);
+  if (savedDraft?.text) {
+    $("entries").value = savedDraft.text;
+    if (savedDraft.rounds) $("draft-rounds").value = savedDraft.rounds;
+    if (savedDraft.style) $("draft-style").value = savedDraft.style;
+    if (savedDraft.locks != null) $("draft-locks").value = savedDraft.locks;
+    if (savedDraft.result) $("result-value").textContent = savedDraft.result;
+    if (savedDraft.status) $("result-status").textContent = savedDraft.status;
+    const table = document.querySelector("#result-panel table");
+    if (table && Array.isArray(savedDraft.table)) {
+      if (savedDraft.caption) table.querySelector("caption").textContent = savedDraft.caption;
+      table.querySelector("tbody").innerHTML = savedDraft.table.map((round) => `<tr><th scope="row">${round.round}</th><td>${round.picks.map((item) => `${item.pick}. ${item.name}`).join(", ")}</td></tr>`).join("");
+    }
+    hasDrawn = true;
+  }
 }
 
 function mountSeat(ctx) {
@@ -678,7 +794,16 @@ function mountSeat(ctx) {
     }
     $("result-status").textContent = `${result.available} available seats, ${result.open} Open.`;
     track("generate_random_result", ctx.path);
-    persist(ctx.path, { text: $("entries").value, seats: $("seat-count").value });
+    persist(ctx.path, {
+      text: $("entries").value,
+      seats: $("seat-count").value,
+      start: $("seat-start").value,
+      disabled: $("seat-disabled").value,
+      pins: $("seat-pins").value,
+      layout: $("seat-layout").value,
+      result: $("result-value").textContent,
+      status: $("result-status").textContent,
+    });
     markResultReady();
   }
   $("seat-layout").addEventListener("change", run);
@@ -711,6 +836,17 @@ function mountSeat(ctx) {
     },
   });
   bindShare(ctx, () => resultText().split("\n"));
+  const savedSeat = readStorage(ctx.path);
+  if (savedSeat?.text) {
+    $("entries").value = savedSeat.text;
+    if (savedSeat.seats) $("seat-count").value = savedSeat.seats;
+    if (savedSeat.start) $("seat-start").value = savedSeat.start;
+    if (savedSeat.disabled != null) $("seat-disabled").value = savedSeat.disabled;
+    if (savedSeat.pins != null) $("seat-pins").value = savedSeat.pins;
+    if (savedSeat.layout) $("seat-layout").value = savedSeat.layout;
+    if (savedSeat.result) $("result-value").textContent = savedSeat.result;
+    if (savedSeat.status) $("result-status").textContent = savedSeat.status;
+  }
 }
 
 export function mountRound46(root, ctx) {
