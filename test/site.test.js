@@ -72,7 +72,7 @@ test("every listed page exists with the exact title, h1, and social tags", () =>
     const title = decode(html.match(/<title>([^<]*)<\/title>/)[1]);
     const h1 = decode(html.match(/<h1>([^<]*)<\/h1>/)[1]);
     assert.equal(title, page.title);
-    assert.equal(h1, page.title);
+    assert.equal(h1, page.h1 || page.title);
     assert.equal(meta(html, "og:title"), page.title);
     assert.equal(attr(html, "html", "lang"), page.lang);
     assert.match(html, /name="viewport"/);
@@ -105,16 +105,28 @@ test("hreflang sets, language switcher, sitemap, and robots", () => {
   for (const page of PAGES) {
     const html = read(fileFor(page.path));
     const set = PAGES.filter((item) => item.tool === page.tool);
-    for (const item of set) {
-      assert.match(html, new RegExp(`hreflang="${item.lang}" href="https://example.com${item.path === "/" ? "/" : item.path}"`));
-    }
-    assert.match(html, /hreflang="x-default" href="https:\/\/example\.com\//);
     const switcher = html.match(/class="lang-switch"[\s\S]*?<\/nav>/)[0];
-    for (const item of set) assert.match(switcher, new RegExp(`href="${item.path}"`));
-    assert.equal((switcher.match(/<a /g) || []).length, set.length);
+    if (page.englishOnly) {
+      assert.match(html, /hreflang="en"/);
+      assert.match(html, new RegExp(`hreflang="x-default" href="https://example.com${page.path}"`));
+      assert.equal(html.includes('hreflang="es" href="https://example.com/online'), false);
+      assert.match(switcher, /href="\/"/);
+      assert.match(switcher, /href="\/es\/"/);
+      assert.match(switcher, /href="\/fr\/"/);
+      assert.match(switcher, /href="\/ja\/"/);
+      assert.match(switcher, /homepage/);
+      assert.equal((switcher.match(/<a /g) || []).length, 4);
+    } else {
+      for (const item of set) {
+        assert.match(html, new RegExp(`hreflang="${item.lang}" href="https://example.com${item.path === "/" ? "/" : item.path}"`));
+      }
+      assert.match(html, /hreflang="x-default" href="https:\/\/example\.com\//);
+      for (const item of set) assert.match(switcher, new RegExp(`href="${item.path}"`));
+      assert.equal((switcher.match(/<a /g) || []).length, set.length);
+    }
   }
   const sitemap = read(path.join(out, "sitemap.xml"));
-  assert.equal((sitemap.match(/<loc>/g) || []).length, 43);
+  assert.equal((sitemap.match(/<loc>/g) || []).length, 51);
   assert.match(sitemap, /https:\/\/example\.com\/sitemap\.xml|https:\/\/example\.com\//);
   assert.equal(sitemap.includes("noindex"), false);
   assert.equal(sitemap.includes('hreflang="de"'), false);
@@ -130,8 +142,8 @@ test("hreflang sets, language switcher, sitemap, and robots", () => {
   assert.match(headers, /Content-Security-Policy:/);
   assert.match(headers, /script-src 'self' https:\/\/www\.googletagmanager\.com/);
   assert.equal(headers.includes("'unsafe-inline'"), false);
-  assert.match(headers, /connect-src https:\/\/www\.google-analytics\.com https:\/\/\*\.google-analytics\.com https:\/\/\*\.analytics\.google\.com https:\/\/www\.googletagmanager\.com/);
-  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/\*\.google-analytics\.com/);
+  assert.match(headers, /connect-src https:\/\/www\.google-analytics\.com https:\/\/\*\.google-analytics\.com https:\/\/\*\.analytics\.google\.com https:\/\/www\.googletagmanager\.com https:\/\/www\.google\.com/);
+  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/\*\.google-analytics\.com https:\/\/www\.google\.com/);
   assert.match(headers, /Referrer-Policy: strict-origin(?:\n|$)/);
   assert.equal(headers.includes("strict-origin-when-cross-origin"), false);
 });
@@ -160,11 +172,11 @@ test("GA4 analytics script uses consent defaults and clean URLs", () => {
 });
 
 test("tool pages include WebApplication JSON-LD without ratings", () => {
-  assert.equal(PAGES.length, 41);
+  assert.equal(PAGES.length, 49);
   for (const page of PAGES) {
     const html = read(fileFor(page.path));
     const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
-    assert.equal(blocks.length, 1, page.path);
+    assert.equal(blocks.length, page.extension ? 2 : 1, page.path);
     const data = JSON.parse(blocks[0][1]);
     assert.equal(data["@context"], "https://schema.org");
     assert.equal(data["@type"], "WebApplication");
@@ -172,9 +184,14 @@ test("tool pages include WebApplication JSON-LD without ratings", () => {
     assert.equal(data.description, page.description);
     assert.equal(data.url, page.path === "/" ? "https://example.com/" : `https://example.com${page.path}`);
     assert.equal(data.inLanguage, page.lang);
-    assert.equal(data.applicationCategory, "UtilitiesApplication");
-    assert.equal(data.operatingSystem, "Any");
-    assert.equal(data.browserRequirements, "Requires JavaScript. Runs locally in your browser.");
+    if (page.extension) {
+      assert.equal(data.operatingSystem, "Any (web browser)");
+      assert.equal(data.inLanguage, "en");
+    } else {
+      assert.equal(data.applicationCategory, "UtilitiesApplication");
+      assert.equal(data.operatingSystem, "Any");
+      assert.equal(data.browserRequirements, "Requires JavaScript. Runs locally in your browser.");
+    }
     assert.equal(data.isAccessibleForFree, true);
     assert.deepEqual(data.offers, { "@type": "Offer", price: "0", priceCurrency: "USD" });
     assert.equal("aggregateRating" in data, false);
@@ -244,7 +261,10 @@ test("required sentences, banned words, decks, icons, and og images", () => {
     if (page.tool === "coin") assert.match(html, new RegExp(COIN_NOTE[page.lang].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     if (page.tool === "td") assert.match(html, new RegExp(TD_NOTE[page.lang].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     const text = stripAllowed(html.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/\shref="[^"]*"/g, "").replace(/\scontent="https?:[^"]*"/g, "").replace(/<[^>]+>/g, " "), allowed);
-    for (const pattern of [...BANNED[page.lang], ...BRANDS]) {
+    const banned = page.extension
+      ? [...BANNED[page.lang].filter((pattern) => !/\\bwins?\\b|\\bwinners?\\b|\\bwinning\\b/.test(String(pattern))), ...BRANDS]
+      : [...BANNED[page.lang], ...BRANDS];
+    for (const pattern of banned) {
       pattern.lastIndex = 0;
       assert.equal(pattern.test(text), false, `${page.path} ${pattern}`);
     }

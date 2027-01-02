@@ -5,8 +5,10 @@ import { decodeShareHash } from "../core/share.js";
 import { live } from "./dom.js";
 import { mountWheelFamily } from "./wheel-app.js";
 import { mountInstant } from "./instant-app.js";
+import { mountRound46 } from "./round46-app.js";
 
 const WHEELS = new Set(["wheel", "food", "yesno", "numwheel", "td"]);
+const ROUND46 = new Set(["rps", "bracket", "decision", "date", "state", "pair", "draft", "seat"]);
 
 function initNav() {
   const groups = [...document.querySelectorAll(".nav-group")];
@@ -94,6 +96,7 @@ async function start() {
   };
   try {
     if (WHEELS.has(tool)) mountWheelFamily(root, ctx);
+    else if (ROUND46.has(tool)) mountRound46(root, ctx);
     else mountInstant(root, ctx);
   } catch (error) {
     live(error?.message || "Something went wrong.");
