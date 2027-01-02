@@ -192,6 +192,7 @@ export function exampleBracket(rng) {
 }
 
 export function bracketLines(bracket) {
+  if (!bracket || bracket.error || !bracket.entrants || !bracket.rounds) return [];
   const lines = [`${bracket.entrants.length} entrants, ${bracket.size}-slot bracket, ${bracket.byes} bye${bracket.byes === 1 ? "" : "s"}`];
   bracket.rounds.forEach((round, index) => {
     lines.push(`Round ${index + 1}`);

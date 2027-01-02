@@ -114,7 +114,9 @@ test("hreflang sets, language switcher, sitemap, and robots", () => {
       assert.match(switcher, /href="\/es\/"/);
       assert.match(switcher, /href="\/fr\/"/);
       assert.match(switcher, /href="\/ja\/"/);
-      assert.match(switcher, /homepage/);
+      assert.match(switcher, /aria-label="English homepage"/);
+      assert.match(switcher, /EN home/);
+      assert.match(switcher, /JA home/);
       assert.equal((switcher.match(/<a /g) || []).length, 4);
     } else {
       for (const item of set) {
@@ -143,7 +145,7 @@ test("hreflang sets, language switcher, sitemap, and robots", () => {
   assert.match(headers, /script-src 'self' https:\/\/www\.googletagmanager\.com/);
   assert.equal(headers.includes("'unsafe-inline'"), false);
   assert.match(headers, /connect-src https:\/\/www\.google-analytics\.com https:\/\/\*\.google-analytics\.com https:\/\/\*\.analytics\.google\.com https:\/\/www\.googletagmanager\.com https:\/\/www\.google\.com/);
-  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/\*\.google-analytics\.com https:\/\/www\.google\.com/);
+  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/\*\.google-analytics\.com https:\/\/www\.google\.com https:\/\/www\.googletagmanager\.com/);
   assert.match(headers, /Referrer-Policy: strict-origin(?:\n|$)/);
   assert.equal(headers.includes("strict-origin-when-cross-origin"), false);
 });

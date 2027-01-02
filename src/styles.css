@@ -223,6 +223,26 @@ button.is-active, button[aria-pressed="true"] { background: #0f5c59; color: #fff
 .seat-rows { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .seat-rows div { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
 .storage-inline { margin: 0; }
+.extension-page input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  flex: none;
+}
+.extension-page .field.inline,
+.extension-page .check {
+  min-height: 44px;
+  align-items: center;
+}
+.extension-page #result-panel { scroll-margin-top: 72px; }
+.extension-page .lang-switch,
+.extension-page .lang-switch a { white-space: nowrap; }
+@media (min-width: 900px) {
+  .extension-page #result-panel {
+    position: sticky;
+    top: 16px;
+  }
+}
 .backlink-note a { color: var(--primary); }
 .team-block, .panel, .how-cell, .example-card, details {
   background: var(--surface);
@@ -251,6 +271,8 @@ footer { padding: 8px 16px 28px; max-width: 1120px; margin: 0 auto; display: fle
   .menu-toggle { display: inline-flex; margin-left: auto; }
   .lang-switch { flex: 1 0 100%; margin-left: 0; flex-wrap: wrap; }
   .lang-switch a { padding: 0 6px; }
+  .extension-page .lang-switch { flex-wrap: nowrap; gap: 0; }
+  .extension-page .lang-switch a { padding: 0 4px; }
   .wheel-svg, .wheel-wrap { width: min(100%, 220px); }
   .extension-page textarea { min-height: 72px; }
   .extension-page .decision-disc { width: min(100%, 200px); height: 160px; }

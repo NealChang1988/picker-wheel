@@ -67,7 +67,8 @@ test("pages fit 320, 375, and 1280 and open with the example", async () => {
             const rect = el.getBoundingClientRect();
             if (rect.height === 0) return false;
             const font = parseFloat(style.fontSize);
-            const short = el !== document.body && rect.height < 44;
+            const box = el.matches("input[type=checkbox]") ? (el.closest("label") || el) : el;
+            const short = el !== document.body && box.getBoundingClientRect().height < 44;
             return font < 16 || short;
           }).slice(0, 6).map((el) => el.tagName + "#" + el.id + "." + el.className + ":" + getComputedStyle(el).fontSize + "/" + Math.round(el.getBoundingClientRect().height));
         })()`);

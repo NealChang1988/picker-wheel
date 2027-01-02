@@ -78,10 +78,10 @@ function navHtml(page) {
   }).join("");
   const langs = page.englishOnly
     ? [
-      `<a href="/" hreflang="en" aria-current="true">EN homepage</a>`,
-      `<a href="/es/" hreflang="es">ES homepage</a>`,
-      `<a href="/fr/" hreflang="fr">FR homepage</a>`,
-      `<a href="/ja/" hreflang="ja">JA homepage</a>`,
+      `<a href="/" hreflang="en" aria-current="true" aria-label="English homepage">EN home</a>`,
+      `<a href="/es/" hreflang="es" aria-label="Spanish homepage">ES home</a>`,
+      `<a href="/fr/" hreflang="fr" aria-label="French homepage">FR home</a>`,
+      `<a href="/ja/" hreflang="ja" aria-label="Japanese homepage">JA home</a>`,
     ].join("")
     : (page.tool ? translationSet(page.tool) : [{ lang: "en", path: page.path }]).map((item) => {
       const code = item.lang === "ja" ? "日本語" : item.lang.toUpperCase();
@@ -268,7 +268,7 @@ ${headHtml(page, siteUrl, noindex)}
 </head>
 <body data-lang="${esc(page.lang)}" data-path="${esc(page.path)}"${page.tool ? ` data-tool="${esc(page.tool)}"` : ""}>
 ${navHtml(page)}
-<div id="live" aria-live="polite"></div>
+<div id="live" class="visually-hidden" aria-live="polite"></div>
 ${body}
 ${footerHtml(page.lang)}
 <script type="module" src="/src/ui/boot.js"></script>
@@ -341,7 +341,7 @@ export function buildSite({ outDir, siteUrl, noindex }) {
   writeFileSync(path.join(outDir, "sitemap.xml"), sitemap(origin));
   const headers = [
     "/*",
-    "  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://*.google-analytics.com https://www.google.com; font-src 'self'; connect-src https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com; form-action 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'",
+    "  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://*.google-analytics.com https://www.google.com https://www.googletagmanager.com; font-src 'self'; connect-src https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com; form-action 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'",
     "  X-Content-Type-Options: nosniff",
     "  Referrer-Policy: strict-origin",
     noindex ? "  X-Robots-Tag: noindex" : "",

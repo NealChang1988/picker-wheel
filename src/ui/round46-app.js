@@ -27,6 +27,47 @@ function setError(text) {
   if (box) box.innerHTML = text ? `<p class="error">${text}</p>` : "";
 }
 
+const RESULT_ACTIONS = ["btn-copy-result", "btn-print", "btn-download-pdf", "btn-download-png", "btn-send"];
+
+function setResultReady(ready) {
+  for (const id of RESULT_ACTIONS) {
+    const button = $(id);
+    if (button) button.disabled = !ready;
+  }
+}
+
+function revealResult() {
+  const panel = $("result-panel") || $("result-value");
+  if (!panel) return;
+  const rect = panel.getBoundingClientRect();
+  if (rect.top < 16 || rect.top > window.innerHeight - 180) {
+    panel.scrollIntoView({ behavior: "instant", block: "start" });
+  }
+}
+
+function invalidateResult(message) {
+  setError(message);
+  if ($("result-value")) $("result-value").textContent = "";
+  if ($("result-status")) $("result-status").textContent = "";
+  if ($("bracket-view")) $("bracket-view").innerHTML = "";
+  if ($("round-history")) $("round-history").innerHTML = "";
+  if ($("answer-history")) $("answer-history").innerHTML = "";
+  if ($("decision-window")) $("decision-window").textContent = "";
+  if ($("seat-view")) {
+    $("seat-view").hidden = true;
+    $("seat-view").innerHTML = "";
+  }
+  const table = document.querySelector("#result-panel table tbody");
+  if (table) table.innerHTML = "";
+  setResultReady(false);
+}
+
+function markResultReady() {
+  setError("");
+  setResultReady(true);
+  revealResult();
+}
+
 function resultText() {
   return $("result-value")?.innerText || "";
 }
@@ -57,6 +98,7 @@ function paintShare(ctx) {
 function bindShare(ctx, getLines) {
   paintShare(ctx);
   $("btn-copy-result")?.addEventListener("click", async () => {
+    if ($("btn-copy-result").disabled) return;
     live("Result copied");
     track("copy_result", ctx.path);
     try { await copyText(`${getLines().join("\n")}\n${bareUrl()}`); } catch { /* Clipboard can be blocked. */ }
@@ -67,6 +109,7 @@ function bindShare(ctx, getLines) {
     try { await copyText(bareUrl()); } catch { /* Clipboard can be blocked. */ }
   });
   $("btn-print")?.addEventListener("click", () => {
+    if ($("btn-print").disabled) return;
     live("Print");
     track("print_result", ctx.path);
     window.print();
@@ -100,17 +143,22 @@ function bindCommon(ctx, { loadExample, clearAll, resetDefaults, save }) {
     track("load_example", ctx.path);
     live("Load example");
     save?.();
+    setResultReady(Boolean(resultText().trim()));
   });
   $("btn-clear")?.addEventListener("click", () => {
     clearAll();
+    setError("");
     live("Clear and start over");
     save?.();
+    setResultReady(Boolean(resultText().trim()));
   });
   $("btn-reset")?.addEventListener("click", () => {
     clearStorage(ctx.path);
     resetDefaults();
+    setError("");
     live("Reset defaults");
     track("reset_defaults", ctx.path);
+    setResultReady(Boolean(resultText().trim()));
   });
   if (!storageWorks()) $("private-note")?.removeAttribute("hidden");
 }
@@ -168,8 +216,7 @@ function mountRps(ctx) {
 
   function throwChoice(choice) {
     if (match.over) {
-      setError("This match is over. Press New match to play again.");
-      return;
+      match = createMatch({ length: LENGTH_FROM_LABEL[$("match-length").value] || "bo3", mode });
     }
     setError("");
     if (mode === "cpu") {
@@ -185,6 +232,7 @@ function mountRps(ctx) {
     }
     track("play_round", ctx.path);
     paint();
+    revealResult();
     persist(ctx.path, { length: $("match-length").value, mode });
   }
 
@@ -210,11 +258,12 @@ function mountBracket(ctx) {
   let bracket = exampleBracket();
 
   function paint() {
-    if (bracket.error) {
-      setError(bracket.error);
+    if (!bracket || bracket.error) {
+      invalidateResult(bracket?.error || "Add at least 2 names, one per line.");
       return;
     }
     setError("");
+    setResultReady(true);
     $("result-value").textContent = `${bracket.size}-slot bracket, ${bracket.byes} byes, ${bracket.totalMatches} matches to crown a champion.`;
     $("result-status").textContent = bracket.byePlayers.length ? `${bracket.byePlayers.join(" and ")} advance directly to Round 2.` : "No byes in this bracket.";
     $("bracket-view").innerHTML = bracket.rounds.map((round, index) => round.map((match) => {
@@ -229,8 +278,13 @@ function mountBracket(ctx) {
 
   function generate() {
     bracket = buildBracket($("entries").value, { seeding: $("seeding").value, thirdPlace: $("third-place").checked, rng });
-    if (!bracket.error) track("generate_bracket", ctx.path);
-    paint();
+    if (!bracket.error) {
+      track("generate_bracket", ctx.path);
+      paint();
+      revealResult();
+    } else {
+      invalidateResult(bracket.error);
+    }
     persist(ctx.path, { text: $("entries").value, seeding: $("seeding").value, third: $("third-place").checked });
   }
 
@@ -254,10 +308,12 @@ function mountBracket(ctx) {
     paint();
   });
   $("btn-download-pdf").addEventListener("click", () => {
+    if ($("btn-download-pdf").disabled || !bracket || bracket.error) return;
     live("PDF downloaded");
     downloadPdf(bracketLines(bracket), "bracket-generator");
   });
   $("btn-download-png").addEventListener("click", async () => {
+    if ($("btn-download-png").disabled || !bracket || bracket.error) return;
     live("PNG downloaded");
     const blob = await downloadPngFromLines(bracketLines(bracket), "Bracket Generator");
     downloadBlob(blob, "bracket-generator.png");
@@ -273,12 +329,13 @@ function mountBracket(ctx) {
     clearAll: () => { $("entries").value = ""; $("bracket-view").innerHTML = ""; $("result-value").textContent = ""; },
     resetDefaults: () => {
       $("entries").value = EXAMPLE_ENTRANTS.join("\n");
-      $("seeding").value = "random";
+      $("seeding").value = "manual";
       $("third-place").checked = false;
-      generate();
+      bracket = exampleBracket();
+      paint();
     },
   });
-  bindShare(ctx, () => bracketLines(bracket));
+  bindShare(ctx, () => (bracket && !bracket.error ? bracketLines(bracket) : []));
   paint();
 }
 
@@ -295,12 +352,12 @@ function mountDecision(ctx) {
   });
   $("btn-reveal").addEventListener("click", () => {
     if (!questionOk($("question").value)) {
-      setError("The question can be up to 140 characters.");
+      invalidateResult("The question can be up to 140 characters.");
       return;
     }
     const check = validateAnswers($("answer-mode").value, $("custom-answers").value);
     if (!check.ok) {
-      setError(check.error);
+      invalidateResult(check.error);
       return;
     }
     setError("");
@@ -310,6 +367,7 @@ function mountDecision(ctx) {
     $("result-value").textContent = answer;
     paintHistory();
     track("reveal_decision", ctx.path);
+    markResultReady();
   });
   $("btn-clear-history").addEventListener("click", () => {
     history = [];
@@ -333,13 +391,13 @@ function mountDecision(ctx) {
       paintHistory();
     },
     resetDefaults: () => {
-      $("question").value = "";
+      $("question").value = "Should we try the new cafe?";
       $("answer-mode").value = "full";
-      $("custom-answers").value = DEFAULT_ANSWERS.join("\n");
+      $("custom-answers").value = DEFAULT_ANSWERS.slice(0, 4).join("\n");
       $("custom-wrap").hidden = true;
-      history = [];
-      $("result-value").textContent = "";
-      $("decision-window").textContent = "";
+      history = ["Go for it"];
+      $("result-value").textContent = "Go for it";
+      $("decision-window").textContent = "Go for it";
       paintHistory();
     },
   });
@@ -357,12 +415,16 @@ function mountDate(ctx) {
   function draw() {
     const pool = candidateDates({ start: $("start-date").value, end: $("end-date").value, weekdays: selectedDays(), excluded: excluded() });
     if (pool.error) {
-      setError(pool.error);
+      invalidateResult(pool.error);
+      return;
+    }
+    if (String($("date-count").value).trim() === "") {
+      invalidateResult("Enter how many dates to draw in the How many dates field.");
       return;
     }
     const drawn = drawDates(pool.dates, { count: Number($("date-count").value), allowDuplicates: $("allow-dupes").checked, sort: $("sort-dates").checked, rng });
     if (drawn.error) {
-      setError(drawn.error);
+      invalidateResult(drawn.error);
       return;
     }
     setError("");
@@ -370,6 +432,7 @@ function mountDate(ctx) {
     $("result-status").textContent = `${pool.dates.length} candidate dates`;
     track("generate_random_result", ctx.path);
     persist(ctx.path, { start: $("start-date").value, end: $("end-date").value, count: $("date-count").value });
+    markResultReady();
   }
   $("btn-draw-dates").addEventListener("click", draw);
   $("btn-weekdays").addEventListener("click", () => {
@@ -393,11 +456,13 @@ function mountDate(ctx) {
     resetDefaults: () => {
       $("start-date").value = DEFAULT_START;
       $("end-date").value = DEFAULT_END;
-      $("date-count").value = "1";
+      $("date-count").value = "3";
       $("allow-dupes").checked = false;
       $("sort-dates").checked = false;
+      $("excluded-dates").value = "";
       document.querySelectorAll(".weekday").forEach((box) => { box.checked = true; });
-      $("result-value").textContent = "";
+      $("result-value").textContent = "02/04/2028\n02/11/2028\n02/29/2028";
+      $("result-status").textContent = "29 candidate dates, including 02/29/2028";
     },
   });
   bindShare(ctx, () => resultText().split("\n"));
@@ -420,9 +485,13 @@ function mountState(ctx) {
   }
   function draw(again) {
     const current = pool();
-    const drawn = drawStates(current, { count: Number($("state-count").value) || 1, remaining: again ? remaining : current, allowRepeats: $("allow-state-repeats").checked, rng });
+    if (String($("state-count").value).trim() === "") {
+      invalidateResult("Enter how many states to draw in the How many states field.");
+      return;
+    }
+    const drawn = drawStates(current, { count: Number($("state-count").value), remaining: again ? remaining : current, allowRepeats: $("allow-state-repeats").checked, rng });
     if (drawn.error) {
-      setError(drawn.error);
+      invalidateResult(drawn.error);
       return;
     }
     setError("");
@@ -430,6 +499,7 @@ function mountState(ctx) {
     show(drawn.picked);
     $("result-status").textContent = `${current.length} states in the pool. ${$("include-dc").checked ? "Washington, D.C. is on." : "Washington, D.C. is off."} ${remaining.length} left in this round.`;
     track(again ? "redraw_result" : "generate_random_result", ctx.path);
+    markResultReady();
     if (drawn.exhausted) setError("This round is empty. Start a new round to refill the pool.");
   }
   $("include-dc").addEventListener("change", () => {
@@ -460,7 +530,8 @@ function mountState(ctx) {
       $("state-count").value = "1";
       $("allow-state-repeats").checked = false;
       remaining = null;
-      $("result-value").textContent = "";
+      $("result-value").textContent = "Maine (ME), Northeast";
+      $("result-status").textContent = "50 states in the pool. Washington, D.C. is off.";
     },
   });
   bindShare(ctx, () => resultText().split("\n"));
@@ -480,12 +551,12 @@ function mountPair(ctx) {
   function run() {
     const parsed = parsePairNames($("entries").value);
     if (!parsed.ok) {
-      setError(parsed.errors[0]);
+      invalidateResult(parsed.errors[0]);
       return;
     }
     const locks = parseLocks($("lock-pairs").value, parsed.names);
     if (!locks.ok) {
-      setError(locks.errors[0]);
+      invalidateResult(locks.errors[0]);
       return;
     }
     setError("");
@@ -496,13 +567,21 @@ function mountPair(ctx) {
     $("result-status").textContent = `${pairs} pairs + ${trios} trio, ${parsed.names.length} people.`;
     track("generate_random_result", ctx.path);
     persist(ctx.path, { text: $("entries").value, odd: $("odd-mode").value, locks: $("lock-pairs").value });
+    markResultReady();
   }
   $("btn-generate-pairs").addEventListener("click", run);
   $("btn-remix-pairs").addEventListener("click", () => { run(); track("redraw_result", ctx.path); });
   bindCommon(ctx, {
     loadExample: () => { $("entries").value = EXAMPLE_PAIR_NAMES.join("\n"); $("odd-mode").value = "trio"; $("lock-pairs").value = ""; run(); },
     clearAll: () => { $("entries").value = ""; $("result-value").textContent = ""; },
-    resetDefaults: () => { $("entries").value = EXAMPLE_PAIR_NAMES.join("\n"); $("odd-mode").value = "trio"; $("lock-pairs").value = ""; run(); },
+    resetDefaults: () => {
+      $("entries").value = EXAMPLE_PAIR_NAMES.join("\n");
+      $("odd-mode").value = "trio";
+      $("lock-pairs").value = "";
+      const groups = generatePairs(EXAMPLE_PAIR_NAMES, { oddMode: "trio", locks: [], rng: { shuffle: (list) => list.slice() } });
+      $("result-value").textContent = pairLines(groups).join("\n");
+      $("result-status").textContent = "2 pairs + 1 trio = 7 people, none missing.";
+    },
   });
   bindShare(ctx, () => resultText().split("\n"));
 }
@@ -513,14 +592,14 @@ function mountDraft(ctx) {
   function run(confirmOverwrite) {
     const parsed = parseDraftNames($("entries").value);
     if (!parsed.ok) {
-      setError(parsed.errors[0]);
+      invalidateResult(parsed.errors[0]);
       return;
     }
     if (confirmOverwrite && hasDrawn && !window.confirm("Replace the draft order already on this page?")) return;
     const locks = parseLockLines($("draft-locks").value);
     const result = drawDraftOrder(parsed.names, { rounds: Number($("draft-rounds").value), style: $("draft-style").value, locks, rng });
     if (result.error) {
-      setError(result.error);
+      invalidateResult(result.error);
       return;
     }
     setError("");
@@ -534,6 +613,7 @@ function mountDraft(ctx) {
     }
     track("generate_random_result", ctx.path);
     persist(ctx.path, { text: $("entries").value, rounds: $("draft-rounds").value, style: $("draft-style").value });
+    markResultReady();
   }
   $("btn-draw-order").addEventListener("click", () => run(true));
   bindCommon(ctx, {
@@ -557,7 +637,16 @@ function mountDraft(ctx) {
       $("entries").value = EXAMPLE_DRAFT.join("\n");
       $("draft-rounds").value = "3";
       $("draft-style").value = "snake";
-      run(false);
+      $("draft-locks").value = "";
+      const result = exampleSnakeDraft();
+      $("result-value").textContent = "Order: A, B, C, D";
+      $("result-status").textContent = "A picks at 1, 8, and 9.";
+      const table = document.querySelector("#result-panel table");
+      if (table) {
+        table.querySelector("caption").textContent = "Snake draft, 3 rounds";
+        table.querySelector("tbody").innerHTML = result.table.map((round) => `<tr><th scope="row">${round.round}</th><td>${round.picks.map((item) => `${item.pick}. ${item.name}`).join(", ")}</td></tr>`).join("");
+      }
+      hasDrawn = true;
     },
   });
   bindShare(ctx, () => resultText().split("\n"));
@@ -568,14 +657,14 @@ function mountSeat(ctx) {
   function run() {
     const parsed = parseSeatNames($("entries").value);
     if (!parsed.ok) {
-      setError(parsed.errors[0]);
+      invalidateResult(parsed.errors[0]);
       return;
     }
     const pins = parseLockLines($("seat-pins").value);
     const disabled = $("seat-disabled").value.split(",").map((item) => item.trim()).filter(Boolean).map(Number);
     const result = assignSeats(parsed.names, { seatCount: Number($("seat-count").value), start: Number($("seat-start").value), pins, disabled, rng });
     if (result.error) {
-      setError(result.error);
+      invalidateResult(result.error);
       return;
     }
     setError("");
@@ -590,6 +679,7 @@ function mountSeat(ctx) {
     $("result-status").textContent = `${result.available} available seats, ${result.open} Open.`;
     track("generate_random_result", ctx.path);
     persist(ctx.path, { text: $("entries").value, seats: $("seat-count").value });
+    markResultReady();
   }
   $("seat-layout").addEventListener("change", run);
   $("btn-assign-seats").addEventListener("click", run);
@@ -606,10 +696,18 @@ function mountSeat(ctx) {
     clearAll: () => { $("entries").value = ""; $("result-value").textContent = ""; },
     resetDefaults: () => {
       $("entries").value = EXAMPLE_SEAT_NAMES.join("\n");
-      $("seat-count").value = String(EXAMPLE_SEAT_NAMES.length);
-      $("seat-disabled").value = "";
+      $("seat-count").value = "9";
+      $("seat-start").value = "1";
+      $("seat-disabled").value = "5";
       $("seat-pins").value = "";
-      run();
+      $("seat-layout").value = "list";
+      const result = assignSeats(EXAMPLE_SEAT_NAMES, { seatCount: 9, start: 1, pins: {}, disabled: [5], rng: { shuffle: (list) => list.slice() } });
+      $("result-value").textContent = seatLines(result).join("\n");
+      $("result-status").textContent = "8 available seats, all 8 seated. Seat 5 is disabled.";
+      if ($("seat-view")) {
+        $("seat-view").hidden = true;
+        $("seat-view").innerHTML = "";
+      }
     },
   });
   bindShare(ctx, () => resultText().split("\n"));
